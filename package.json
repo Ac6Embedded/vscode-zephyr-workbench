@@ -919,14 +919,22 @@
       {
         "command": "zephyr-workbench-app-explorer.sysbuild.enable",
         "title": "Enable",
-        "category": "Zephyr Workbench/Application",
-        "enablement": "viewItem !~ /-sysbuild$/"
+        "category": "Zephyr Workbench/Application"
       },
       {
         "command": "zephyr-workbench-app-explorer.sysbuild.disable",
         "title": "Disable",
-        "category": "Zephyr Workbench/Application",
-        "enablement": "viewItem =~ /-sysbuild$/"
+        "category": "Zephyr Workbench/Application"
+      },
+      {
+        "command": "zephyr-workbench-app-explorer.sysbuild.enabled",
+        "title": "\u2713 Enabled",
+        "category": "Zephyr Workbench/Application"
+      },
+      {
+        "command": "zephyr-workbench-app-explorer.sysbuild.disabled",
+        "title": "\u2713 Disabled",
+        "category": "Zephyr Workbench/Application"
       },
       {
         "command": "zephyr-workbench-app-explorer.create-venv",
@@ -1321,7 +1329,11 @@
       },
       {
         "id": "zephyr-workbench-app-explorer.sysbuild-submenu",
-        "label": "Sysbuild"
+        "label": "Sysbuild [inactive]"
+      },
+      {
+        "id": "zephyr-workbench-app-explorer.sysbuild-submenu-on",
+        "label": "Sysbuild [active]"
       },
       {
         "id": "zephyr-workbench-west-workspace.blobs",
@@ -1869,7 +1881,12 @@
         {
           "submenu": "zephyr-workbench-app-explorer.sysbuild-submenu",
           "group": "0@view/item/context@7",
-          "when": "view == zephyr-workbench-app-explorer && viewItem =~ /^zephyr-application(-sysbuild)?$/"
+          "when": "view == zephyr-workbench-app-explorer && viewItem =~ /^zephyr-application$/"
+        },
+        {
+          "submenu": "zephyr-workbench-app-explorer.sysbuild-submenu-on",
+          "group": "0@view/item/context@7",
+          "when": "view == zephyr-workbench-app-explorer && viewItem =~ /^zephyr-application-sysbuild$/"
         }
       ],
       "zephyr-workbench-app-explorer.config.configure": [
@@ -1896,12 +1913,27 @@
         {
           "submenu": "zephyr-workbench-app-explorer.sysbuild-submenu",
           "group": "0@view/item/context@7",
-          "when": "view == zephyr-workbench-app-explorer && viewItem =~ /^zephyr-build-config/"
+          "when": "view == zephyr-workbench-app-explorer && viewItem =~ /^zephyr-build-config(-active)?$/"
+        },
+        {
+          "submenu": "zephyr-workbench-app-explorer.sysbuild-submenu-on",
+          "group": "0@view/item/context@7",
+          "when": "view == zephyr-workbench-app-explorer && viewItem =~ /^zephyr-build-config.*-sysbuild$/"
         }
       ],
       "zephyr-workbench-app-explorer.sysbuild-submenu": [
         {
           "command": "zephyr-workbench-app-explorer.sysbuild.enable",
+          "group": "0@view/item/context@0"
+        },
+        {
+          "command": "zephyr-workbench-app-explorer.sysbuild.disabled",
+          "group": "0@view/item/context@1"
+        }
+      ],
+      "zephyr-workbench-app-explorer.sysbuild-submenu-on": [
+        {
+          "command": "zephyr-workbench-app-explorer.sysbuild.enabled",
           "group": "0@view/item/context@0"
         },
         {
@@ -2371,6 +2403,14 @@
         },
         {
           "command": "zephyr-workbench-app-explorer.sysbuild.disable",
+          "when": "false"
+        },
+        {
+          "command": "zephyr-workbench-app-explorer.sysbuild.enabled",
+          "when": "false"
+        },
+        {
+          "command": "zephyr-workbench-app-explorer.sysbuild.disabled",
           "when": "false"
         },
         {

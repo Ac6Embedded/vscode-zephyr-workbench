@@ -1702,6 +1702,13 @@ export function activate(context: vscode.ExtensionContext) {
 		})
 	);
 
+	// The checked entry of the Sysbuild submenu names the current state; choosing it changes nothing.
+	for (const state of ['enabled', 'disabled']) {
+		context.subscriptions.push(
+			vscode.commands.registerCommand(`zephyr-workbench-app-explorer.sysbuild.${state}`, () => undefined)
+		);
+	}
+
 
 	context.subscriptions.push(
 		vscode.commands.registerCommand('zephyr-workbench-app-explorer.open-terminal', async (node: ZephyrApplicationTreeItem | ZephyrConfigTreeItem | ZephyrApplication | vscode.Uri) => {
