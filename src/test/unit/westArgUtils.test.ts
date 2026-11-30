@@ -6,6 +6,7 @@ import {
   ExpandWestArgsOptions,
   getWestBuildSourceDirArgValue,
   hasWestBuildSourceDirArg,
+  moveSysbuildMainImageEnvToFlagsD,
   splitWestBuildArgs,
 } from '../../utils/zephyr/westArgUtils';
 
@@ -249,5 +250,42 @@ describe('expandAndNormalizeWestArgs', () => {
         '-s app -- -DFOO=1',
       );
     });
+  });
+});
+
+describe('moveSysbuildMainImageEnvToFlagsD', () => {
+  it('turns the conf files of the environment into -D flags, so MCUboot does not inherit them', () => {
+    const { env, flagsD } = moveSysbuildMainImageEnvToFlagsD({
+      BOARD: 'nrf52840dk', CONF_FILE: 'prj_ble.conf', EXTRA_CONF_FILE: '/a/one.conf;/a/two.conf',
+    });
+    assert.deepEqual(env, { BOARD: 'nrf52840dk' });
+    assert.deepEqual(flagsD, ["-DCONF_FILE='prj_ble.conf'", "-DEXTRA_CONF_FILE='/a/one.conf;/a/two.conf'"]);
+  });
+
+  it('leaves the environment alone when there is no conf file', () => {
+    const input = { BOARD: 'nrf52840dk' };
+    const { env, flagsD } = moveSysbuildMainImageEnvToFlagsD(input);
+    assert.deepEqual(env, input);
+    assert.deepEqual(flagsD, []);
+  });
+
+  it('does not change the environment it is given', () => {
+    const input = { EXTRA_CONF_FILE: '/a/one.conf' };
+    moveSysbuildMainImageEnvToFlagsD(input);
+    assert.deepEqual(input, { EXTRA_CONF_FILE: '/a/one.conf' });
+  });
+
+  it('keeps the -D flag the user already wrote and adds no second one', () => {
+    const { env, flagsD } = moveSysbuildMainImageEnvToFlagsD(
+      { EXTRA_CONF_FILE: '/a/one.conf', CONF_FILE: 'prj.conf' },
+      '-DEXTRA_CONF_FILE=/b/mine.conf -DOTHER=1',
+    );
+    assert.deepEqual(env, {});
+    assert.deepEqual(flagsD, ["-DCONF_FILE='prj.conf'"]);
+  });
+
+  it('does not mistake a variable with a longer name for the same one', () => {
+    const { flagsD } = moveSysbuildMainImageEnvToFlagsD({ CONF_FILE: 'prj.conf' }, '-DEXTRA_CONF_FILE=x');
+    assert.deepEqual(flagsD, ["-DCONF_FILE='prj.conf'"]);
   });
 });

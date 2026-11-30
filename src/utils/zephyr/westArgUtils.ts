@@ -92,6 +92,35 @@ export function formatWestFlagDValues(values: string[] | undefined): string[] {
     .map(quoteWestFlagDArgument);
 }
 
+/**
+ * Zephyr variables that sysbuild must hand to the main application only. Set in
+ * the environment they reach every image, MCUboot included, so a build passes
+ * them as -D flags instead: a global -D variable is inherited by the main
+ * application alone.
+ */
+export const SYSBUILD_MAIN_IMAGE_ENV_KEYS: readonly string[] = ['CONF_FILE', 'EXTRA_CONF_FILE'];
+
+/**
+ * Take the variables of SYSBUILD_MAIN_IMAGE_ENV_KEYS out of `env` and return
+ * them as -D flags. A key the caller already defines with a -D flag of its own
+ * (`definedFlagsD`) is dropped from `env` without a second flag.
+ */
+export function moveSysbuildMainImageEnvToFlagsD(
+  env: Record<string, string>,
+  definedFlagsD: string = '',
+): { env: Record<string, string>; flagsD: string[] } {
+  const rest = { ...env };
+  const flagsD: string[] = [];
+  for (const key of SYSBUILD_MAIN_IMAGE_ENV_KEYS) {
+    const value = rest[key];
+    delete rest[key];
+    if (value && !new RegExp(`(^|\\s)-D\\s*${key}(=|\\s|$)`).test(definedFlagsD)) {
+      flagsD.push(`${key}=${value}`);
+    }
+  }
+  return { env: rest, flagsD: formatWestFlagDValues(flagsD) };
+}
+
 export interface SplitWestBuildArgs {
   westArgs: string;
   cmakeArgs: string;

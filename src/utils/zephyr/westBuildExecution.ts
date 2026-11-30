@@ -15,7 +15,7 @@ import {
 } from '../execUtils';
 import { prependRustBinPath } from '../../models/ToolchainInstallations';
 import { tryGetZephyrSdkInstallation } from '../utils';
-import { expandAndNormalizeWestArgs, getWestBuildSourceDirArgValue, hasWestBuildSourceDirArg, splitWestBuildArgs } from './westArgUtils';
+import { expandAndNormalizeWestArgs, getWestBuildSourceDirArgValue, hasWestBuildSourceDirArg, moveSysbuildMainImageEnvToFlagsD, splitWestBuildArgs } from './westArgUtils';
 import { getWestBuildStatePath, needsPristineRebuild, WestBuildState } from './westBuildState';
 
 export interface PrepareWestBuildExecutionOptions {
@@ -113,7 +113,13 @@ export function prepareWestBuildExecution(
 
   const venvPath = zephyrProject.venvPath ?? getConfiguredVenvPath(zephyrProject.appWorkspaceFolder) ?? '';
   const baseEnv = { ...sdkEnv, ...workspaceEnv, ...toolchainEnv };
-  const configureEnv = needsConfigure ? normEnvVars : {};
+  // Under sysbuild the conf files go to the main application as -D flags: from the
+  // environment they would also reach MCUboot and the other images.
+  const sysbuildFlags = needsConfigure && sysbuildEnabled
+    ? moveSysbuildMainImageEnvToFlagsD(normEnvVars, cmakeArgs)
+    : { env: normEnvVars, flagsD: [] };
+  const configureEnv = needsConfigure ? sysbuildFlags.env : {};
+  const configureCmakeArgs = [cmakeArgs, ...sysbuildFlags.flagsD].filter(Boolean).join(' ');
 
   const rustBinPath = zephyrProject.selectedRustToolchainInstallation?.binPath;
   const venvBinPath = venvPath && sysbuildEnabled
@@ -149,7 +155,7 @@ export function prepareWestBuildExecution(
     (needsConfigure ? snippetsFlag : '') +
     (needsConfigure && includeDefaultSourceDir ? ` --source-dir "${normalizePathForShell(shellKind, zephyrProject.appRootPath)}"` : '') +
     (westArgs.length > 0 ? ` ${westArgs}` : '') +
-    (needsConfigure && cmakeArgs.length > 0 ? ` -- ${cmakeArgs}` : '');
+    (needsConfigure && configureCmakeArgs.length > 0 ? ` -- ${configureCmakeArgs}` : '');
 
   return {
     command,
