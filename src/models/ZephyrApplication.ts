@@ -325,6 +325,11 @@ export class ZephyrApplication {
     this.buildConfigs.push(config);
   }
 
+  /** The configuration used when none is named: the active one, else the first. */
+  get activeOrDefaultBuildConfig(): ZephyrBuildConfig | undefined {
+    return this.buildConfigs.find(config => config.active) ?? this.buildConfigs[0];
+  }
+
   getBuildConfiguration(name: string): ZephyrBuildConfig | undefined {
     return this.buildConfigs.find(config => config.name === name);
   }

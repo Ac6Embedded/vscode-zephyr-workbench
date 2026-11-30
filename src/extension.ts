@@ -1682,6 +1682,7 @@ export function activate(context: vscode.ExtensionContext) {
 					await setBuildConfigSysbuild(node.project, targetConfig, true);
 				}
 			}
+			requestAppRefresh();
 			vscode.window.showInformationMessage("Sysbuild enabled.");
 		})
 	);
@@ -1696,6 +1697,7 @@ export function activate(context: vscode.ExtensionContext) {
 					await setBuildConfigSysbuild(node.project, targetConfig, false);
 				}
 			}
+			requestAppRefresh();
 			vscode.window.showInformationMessage("Sysbuild disabled.");
 		})
 	);

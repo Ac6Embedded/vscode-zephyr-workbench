@@ -19,7 +19,7 @@ import {
 
 /** The configuration used when none is named: the active one, else the first. */
 export function getActiveOrDefaultBuildConfig(project: ZephyrApplication): ZephyrBuildConfig | undefined {
-  return project.buildConfigs.find(config => config.active) ?? project.buildConfigs[0];
+  return project.activeOrDefaultBuildConfig;
 }
 
 /**
