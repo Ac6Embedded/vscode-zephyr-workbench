@@ -7,7 +7,7 @@
 import { strict as assert } from 'assert';
 import * as vscode from 'vscode';
 import {
-  adapterTrackerFor, debugSessionsFor, endDebugSessionForTests, findWorkbenchSession, onWorkbenchSessionChange, OUTPUT_RING_LINES,
+  adapterTrackerFor, debugSessionsFor, hasRunningSessionNamed, endDebugSessionForTests, findWorkbenchSession, onWorkbenchSessionChange, OUTPUT_RING_LINES,
   outputAfter, outputTail, resetDebugSessionTrackingForTests, startDebugSessionTracking, trackDebugSessionForTests,
   waitForNewWorkbenchSession, waitForStop, workbenchDebugSessions,
 } from '../../../debug/sessionTracker';
@@ -295,5 +295,23 @@ describe('debug/sessionTracker adapter tracking', () => {
     } finally {
       Object.assign(vscodeStub.debug, saved);
     }
+  });
+});
+
+describe('debug/sessionTracker restart detection', () => {
+  beforeEach(() => resetDebugSessionTrackingForTests());
+
+  it('tells a configuration that is running now by its name and type', () => {
+    assert.equal(hasRunningSessionNamed(NAME, 'cortex-debug'), false);
+    trackDebugSessionForTests(session('one', { type: 'cortex-debug' }));
+    assert.equal(hasRunningSessionNamed(NAME, 'cortex-debug'), true);
+    assert.equal(hasRunningSessionNamed(NAME, 'cppdbg'), false);
+    assert.equal(hasRunningSessionNamed('Zephyr Workbench Debug [other]', 'cortex-debug'), false);
+  });
+
+  it('stops telling it once the session has ended', () => {
+    trackDebugSessionForTests(session('one', { type: 'cortex-debug' }));
+    endDebugSessionForTests('one');
+    assert.equal(hasRunningSessionNamed(NAME, 'cortex-debug'), false);
   });
 });

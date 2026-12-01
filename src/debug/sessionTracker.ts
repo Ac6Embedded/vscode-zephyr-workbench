@@ -364,6 +364,15 @@ export function workbenchDebugSessions(): TrackedDebugSession[] {
   return [...sessions.values()].sort((a, b) => a.startedAt - b.startedAt);
 }
 
+/**
+ * Whether a session of the launch configuration `name` and `type` is running now. VS Code
+ * resolves a configuration again for the Restart button, so for a configuration that is
+ * already running, this tells a restart from a start.
+ */
+export function hasRunningSessionNamed(name: string, type: string): boolean {
+  return [...sessions.values()].some(tracked => tracked.name === name && tracked.type === type);
+}
+
 /** A running session by its short id, else undefined; `ended` says whether it ran in this window and ended. */
 export function findWorkbenchSession(shortId: string): { tracked?: TrackedDebugSession; ended?: TrackedDebugSession } {
   const tracked = [...sessions.values()].find(entry => entry.shortId === shortId);
