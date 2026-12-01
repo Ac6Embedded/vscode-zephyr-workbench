@@ -7,7 +7,7 @@
 import { strict as assert } from 'assert';
 import * as vscode from 'vscode';
 import {
-  adapterTrackerFor, debugSessionsFor, hasRunningSessionNamed, endDebugSessionForTests, findWorkbenchSession, onWorkbenchSessionChange, OUTPUT_RING_LINES,
+  adapterTrackerFor, debugSessionsFor, hasRunningSessionNamed, isRestartOfRunningSession, endDebugSessionForTests, findWorkbenchSession, onWorkbenchSessionChange, OUTPUT_RING_LINES,
   outputAfter, outputTail, resetDebugSessionTrackingForTests, startDebugSessionTracking, trackDebugSessionForTests,
   waitForNewWorkbenchSession, waitForStop, workbenchDebugSessions,
 } from '../../../debug/sessionTracker';
@@ -313,5 +313,13 @@ describe('debug/sessionTracker restart detection', () => {
     trackDebugSessionForTests(session('one', { type: 'cortex-debug' }));
     endDebugSessionForTests('one');
     assert.equal(hasRunningSessionNamed(NAME, 'cortex-debug'), false);
+  });
+
+  it('sees a restart whatever the type of the launch.json entry is', () => {
+    assert.equal(isRestartOfRunningSession({ name: NAME, type: 'zephyr-workbench' }), false);
+    trackDebugSessionForTests(session('one', { type: 'cortex-debug' }));
+    assert.equal(isRestartOfRunningSession({ name: NAME, type: 'zephyr-workbench' }), true);
+    assert.equal(isRestartOfRunningSession({ name: 'Zephyr Workbench Debug [other]' }), false);
+    assert.equal(isRestartOfRunningSession({}), false);
   });
 });

@@ -373,6 +373,14 @@ export function hasRunningSessionNamed(name: string, type: string): boolean {
   return [...sessions.values()].some(tracked => tracked.name === name && tracked.type === type);
 }
 
+/**
+ * Whether resolving `config` is VS Code's Restart of the Cortex-Debug session that runs it now.
+ * That session has the name of the entry but the type `cortex-debug`, whichever type the entry has.
+ */
+export function isRestartOfRunningSession(config: { name?: unknown; [key: string]: unknown }): boolean {
+  return typeof config.name === 'string' && hasRunningSessionNamed(config.name, 'cortex-debug');
+}
+
 /** A running session by its short id, else undefined; `ended` says whether it ran in this window and ended. */
 export function findWorkbenchSession(shortId: string): { tracked?: TrackedDebugSession; ended?: TrackedDebugSession } {
   const tracked = [...sessions.values()].find(entry => entry.shortId === shortId);

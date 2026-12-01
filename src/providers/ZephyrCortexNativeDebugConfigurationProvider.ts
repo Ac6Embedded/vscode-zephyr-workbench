@@ -11,7 +11,7 @@ import {
 import { runWestBuildPreLaunch } from '../utils/debugTools/debugPreLaunch';
 import { getDebugServerOutputChannel } from '../debug/backends/serverProcess';
 import { ZW_SERVER_TOKEN_KEY } from '../debug/backends/types';
-import { hasRunningSessionNamed } from '../debug/sessionTracker';
+import { isRestartOfRunningSession } from '../debug/sessionTracker';
 
 /**
  * Pre-launch parity for the native cortex-debug backend: the entries the
@@ -48,7 +48,7 @@ export class ZephyrCortexNativeDebugConfigurationProvider implements vscode.Debu
       syncLaunchConfigurationProjectPaths(config, project, buildConfigName);
       // The Restart button resolves the entry of a running session again. It only resets
       // the target, so a build would leave the new binary unflashed.
-      const isRestart = hasRunningSessionNamed(config.name, config.type);
+      const isRestart = isRestartOfRunningSession(config);
       if (isRestart) {
         getDebugServerOutputChannel().appendLine(`[session] restart of '${config.name}': the build is skipped`);
       } else if (buildConfigName) {

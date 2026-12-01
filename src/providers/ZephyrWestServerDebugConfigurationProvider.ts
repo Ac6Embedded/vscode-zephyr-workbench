@@ -11,6 +11,7 @@ import {
   syncLaunchConfigurationProjectPaths,
 } from '../utils/debugTools/debugUtils';
 import { runWestBuildPreLaunch } from '../utils/debugTools/debugPreLaunch';
+import { isRestartOfRunningSession } from '../debug/sessionTracker';
 import { WestRunner } from '../debug/runners/WestRunner';
 import { ZephyrApplication } from '../models/ZephyrApplication';
 import { activateCortexDebug, ensureCortexDebugAvailable } from '../debug/backends/cortexDebugExtension';
@@ -87,7 +88,11 @@ export class ZephyrWestServerDebugConfigurationProvider implements vscode.DebugC
     const buildConfigName = extractDebugBuildConfigName(config.name);
     syncLaunchConfigurationProjectPaths(config, project, buildConfigName);
 
-    if (buildConfigName) {
+    // The Restart button resolves the entry of a running session again. It only resets
+    // the target, so a build would leave the new binary unflashed.
+    if (isRestartOfRunningSession(config)) {
+      getDebugServerOutputChannel().appendLine(`[session] restart of '${config.name}': the build is skipped`);
+    } else if (buildConfigName) {
       await runWestBuildPreLaunch(project, buildConfigName);
     }
 
@@ -105,6 +110,14 @@ export class ZephyrWestServerDebugConfigurationProvider implements vscode.DebugC
   ): Promise<vscode.DebugConfiguration | undefined> {
     if (config.type !== ZW_DEBUG_TYPE || !folder) {
       return config;
+    }
+
+    // Restart of the running session: its server and its cortex-debug session are already
+    // there. Returning undefined leaves the running session's configuration as it is, and
+    // VS Code goes on with the restart request.
+    if (isRestartOfRunningSession(config)) {
+      getDebugServerOutputChannel().appendLine(`[session] restart of '${config.name}': the running GDB server is kept`);
+      return undefined;
     }
 
     const project = await this.resolveProject(folder, config.name);
