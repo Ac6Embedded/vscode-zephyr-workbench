@@ -1124,17 +1124,32 @@ export function syncLaunchConfigurationProjectPaths(
   if (project.isWestWorkspaceApplication && shouldRefreshWorkspaceApplicationProgram(config.program, project)) {
     config.program = paths.program;
   }
+  // A concrete path to a debugger that is not there any more (the SDK moved, or the entry came
+  // from another machine) is stale: the build tells where the debugger is now.
+  const currentMiDebuggerPath = typeof config.miDebuggerPath === 'string'
+    ? config.miDebuggerPath
+    : '';
+  const isStale = isStaleDebuggerPath(currentMiDebuggerPath);
   if (project.isWestWorkspaceApplication) {
-    const currentMiDebuggerPath = typeof config.miDebuggerPath === 'string'
-      ? config.miDebuggerPath
-      : '';
-    if (!currentMiDebuggerPath || currentMiDebuggerPath.includes(ZEPHYR_SDK_CONFIG_VARIABLE)) {
+    if (!currentMiDebuggerPath || currentMiDebuggerPath.includes(ZEPHYR_SDK_CONFIG_VARIABLE) || isStale) {
       const miDebuggerPath = getWorkspaceApplicationMiDebuggerPath(config, project, buildConfig, artifacts, domain);
       if (typeof miDebuggerPath === 'string') {
         config.miDebuggerPath = miDebuggerPath;
       }
     }
+  } else if (isStale) {
+    const generatedGdbPath = getGeneratedGdbPath(project, buildConfig, artifacts, domain);
+    const miDebuggerPath = generatedGdbPath ? getMiDebuggerPath(project, generatedGdbPath, '') : '';
+    if (miDebuggerPath) {
+      config.miDebuggerPath = miDebuggerPath;
+    }
   }
+}
+
+/** A path to a file, with no `${...}` variable left in it, that does not exist. */
+function isStaleDebuggerPath(debuggerPath: string): boolean {
+  const unquoted = debuggerPath.trim().replace(/^"(.*)"$/, '$1');
+  return unquoted.length > 0 && !unquoted.includes('${') && !fileExists(unquoted);
 }
 
 // Written next to the west wrapper, in the build configuration's debug folder.
