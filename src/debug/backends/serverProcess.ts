@@ -23,6 +23,7 @@ import { prependRustBinPath } from '../../models/ToolchainInstallations';
 import { ZephyrApplication } from '../../models/ZephyrApplication';
 import { ZephyrBuildConfig } from '../../models/ZephyrBuildConfig';
 import { getWestWorkspace, tryGetZephyrSdkInstallation } from '../../utils/utils';
+import { withoutSysbuildMainImageEnv } from '../../utils/zephyr/westArgUtils';
 
 const OUTPUT_TAIL_MAX_LINES = 60;
 
@@ -93,7 +94,7 @@ export function spawnWestDebugServer(
     ...(zephyrSdkInstallation?.buildEnv ?? {}),
     ...westWorkspace.buildEnv,
     ...project.getToolchainEnv(),
-    ...buildConfig.envVars,
+    ...withoutSysbuildMainImageEnv(buildConfig.envVars, buildConfig.isSysbuild()),
   }, project.selectedRustToolchainInstallation?.binPath);
 
   const venvPath = project.venvPath ?? getConfiguredVenvPath(project.appWorkspaceFolder);

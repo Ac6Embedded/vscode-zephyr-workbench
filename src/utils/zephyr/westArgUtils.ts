@@ -1,4 +1,4 @@
-import { isPosixShellKind } from '../shellQuoting';
+import { isPosixShellKind, quoteLiteralForShell } from '../shellQuoting';
 
 export function normalizeWestFlagDValue(value: string): string {
   return value.trim().replace(/^(--\s*)?-D/, '').trim();
@@ -93,32 +93,62 @@ export function formatWestFlagDValues(values: string[] | undefined): string[] {
 }
 
 /**
- * Zephyr variables that sysbuild must hand to the main application only. Set in
- * the environment they reach every image, MCUboot included, so a build passes
- * them as -D flags instead: a global -D variable is inherited by the main
- * application alone.
+ * Zephyr variables that sysbuild must hand to the main application only. Set in the
+ * environment they reach every image, MCUboot included, so a build scopes them to the
+ * application with a -D<application>_<variable> flag instead.
  */
 export const SYSBUILD_MAIN_IMAGE_ENV_KEYS: readonly string[] = ['CONF_FILE', 'EXTRA_CONF_FILE'];
 
+/** `env` without the variables of SYSBUILD_MAIN_IMAGE_ENV_KEYS, when the build uses sysbuild. */
+export function withoutSysbuildMainImageEnv<T extends Record<string, unknown>>(env: T, sysbuild: boolean): T {
+  if (!sysbuild) {
+    return env;
+  }
+  const rest = { ...env };
+  for (const key of SYSBUILD_MAIN_IMAGE_ENV_KEYS) {
+    delete rest[key];
+  }
+  return rest;
+}
+
+export interface SysbuildMainImageFlags {
+  /** `env` without the variables that became a flag. */
+  env: Record<string, string>;
+  /** The -D<image>_<variable>=<value> flags, quoted for the shell. */
+  flagsD: string[];
+}
+
 /**
- * Take the variables of SYSBUILD_MAIN_IMAGE_ENV_KEYS out of `env` and return
- * them as -D flags. A key the caller already defines with a -D flag of its own
- * (`definedFlagsD`) is dropped from `env` without a second flag.
+ * Move the variables of SYSBUILD_MAIN_IMAGE_ENV_KEYS from `env` to -D flags scoped to
+ * `imageName`, the main application: sysbuild gives a variable named after an image to that
+ * image alone. A variable the user already sets with a -D flag (`definedFlagsD`), scoped or
+ * not, is dropped from `env` without a second flag. A value the shell cannot take as one
+ * literal word stays in `env`.
  */
 export function moveSysbuildMainImageEnvToFlagsD(
   env: Record<string, string>,
+  imageName: string,
+  shellKind: string,
   definedFlagsD: string = '',
-): { env: Record<string, string>; flagsD: string[] } {
+): SysbuildMainImageFlags {
   const rest = { ...env };
   const flagsD: string[] = [];
   for (const key of SYSBUILD_MAIN_IMAGE_ENV_KEYS) {
     const value = rest[key];
-    delete rest[key];
-    if (value && !new RegExp(`(^|\\s)-D\\s*${key}(=|\\s|$)`).test(definedFlagsD)) {
-      flagsD.push(`${key}=${value}`);
+    if (!value) {
+      continue;
+    }
+    if (new RegExp(`(^|\\s)-D\\s*(${imageName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}_)?${key}(=|\\s|$)`).test(definedFlagsD)) {
+      delete rest[key];
+      continue;
+    }
+    const quoted = quoteLiteralForShell(shellKind, value);
+    if (quoted !== undefined) {
+      delete rest[key];
+      flagsD.push(`-D${imageName}_${key}=${quoted}`);
     }
   }
-  return { env: rest, flagsD: formatWestFlagDValues(flagsD) };
+  return { env: rest, flagsD };
 }
 
 export interface SplitWestBuildArgs {

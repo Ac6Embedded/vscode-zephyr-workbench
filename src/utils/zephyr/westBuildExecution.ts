@@ -113,10 +113,10 @@ export function prepareWestBuildExecution(
 
   const venvPath = zephyrProject.venvPath ?? getConfiguredVenvPath(zephyrProject.appWorkspaceFolder) ?? '';
   const baseEnv = { ...sdkEnv, ...workspaceEnv, ...toolchainEnv };
-  // Under sysbuild the conf files go to the main application as -D flags: from the
-  // environment they would also reach MCUboot and the other images.
+  // Under sysbuild the conf files go to the main application as -D<application>_ flags: from
+  // the environment they would also reach MCUboot and the other images.
   const sysbuildFlags = needsConfigure && sysbuildEnabled
-    ? moveSysbuildMainImageEnvToFlagsD(normEnvVars, cmakeArgs)
+    ? moveSysbuildMainImageEnvToFlagsD(normEnvVars, path.basename(zephyrProject.appRootPath), shellKind, cmakeArgs)
     : { env: normEnvVars, flagsD: [] };
   const configureEnv = needsConfigure ? sysbuildFlags.env : {};
   const configureCmakeArgs = [cmakeArgs, ...sysbuildFlags.flagsD].filter(Boolean).join(' ');
