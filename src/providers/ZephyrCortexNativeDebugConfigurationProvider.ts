@@ -9,6 +9,7 @@ import {
   syncLaunchConfigurationProjectPaths,
 } from '../utils/debugTools/debugUtils';
 import { runWestBuildPreLaunch } from '../utils/debugTools/debugPreLaunch';
+import { getDebugServerOutputChannel } from '../debug/backends/serverProcess';
 import { ZW_SERVER_TOKEN_KEY } from '../debug/backends/types';
 import { hasRunningSessionNamed } from '../debug/sessionTracker';
 
@@ -48,7 +49,9 @@ export class ZephyrCortexNativeDebugConfigurationProvider implements vscode.Debu
       // The Restart button resolves the entry of a running session again. It only resets
       // the target, so a build would leave the new binary unflashed.
       const isRestart = hasRunningSessionNamed(config.name, config.type);
-      if (buildConfigName && !isRestart) {
+      if (isRestart) {
+        getDebugServerOutputChannel().appendLine(`[session] restart of '${config.name}': the build is skipped`);
+      } else if (buildConfigName) {
         await runWestBuildPreLaunch(project, buildConfigName);
       }
     } catch (error) {
