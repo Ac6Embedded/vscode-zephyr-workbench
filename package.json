@@ -1329,7 +1329,7 @@
       },
       {
         "id": "zephyr-workbench-app-explorer.sysbuild-submenu",
-        "label": "Sysbuild [inactive]"
+        "label": "Sysbuild [disabled]"
       },
       {
         "id": "zephyr-workbench-app-explorer.sysbuild-submenu-on",
