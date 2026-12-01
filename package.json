@@ -1333,7 +1333,7 @@
       },
       {
         "id": "zephyr-workbench-app-explorer.sysbuild-submenu-on",
-        "label": "Sysbuild [active]"
+        "label": "Sysbuild [enabled]"
       },
       {
         "id": "zephyr-workbench-west-workspace.blobs",

@@ -22,7 +22,7 @@ describe('sysbuild state in the Applications view menus', () => {
     const labels = Object.fromEntries(manifest.contributes.submenus.map((m: { id: string; label: string }) => [m.id, m.label]));
     const on = 'zephyr-workbench-app-explorer.sysbuild-submenu-on';
     const off = 'zephyr-workbench-app-explorer.sysbuild-submenu';
-    assert.equal(labels[on], 'Sysbuild [active]');
+    assert.equal(labels[on], 'Sysbuild [enabled]');
     assert.equal(labels[off], 'Sysbuild [inactive]');
 
     const whens = (id: string): string[] => Object.values<Array<{ submenu?: string; when?: string }>>(menus)
