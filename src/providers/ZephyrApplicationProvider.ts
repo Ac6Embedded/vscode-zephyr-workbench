@@ -321,10 +321,11 @@ export class ZephyrApplicationTreeItem extends vscode.TreeItem {
         let westWorkspace = getWestWorkspace(project.westWorkspaceRootPath);
         if(westWorkspace !== null) {
           const selectedDescription = isSelectedWorkspaceApplication(project) ? ' [selected]' : '';
+          const sysbuild = project.activeOrDefaultBuildConfig?.isSysbuild() ?? false;
           this.description = project.buildConfigs.length > 0
-            ? `[with ${westWorkspace.name}]${selectedDescription}`
+            ? `[with ${westWorkspace.name}]${selectedDescription}${sysbuild ? ' [sysbuild]' : ''}`
             : `[invalid]`;
-          this.contextValue = 'zephyr-application';
+          this.contextValue = sysbuild ? 'zephyr-application-sysbuild' : 'zephyr-application';
         } else {
           this.description = `[not configured]`;
           this.contextValue = 'zephyr-application-not-config';
@@ -360,14 +361,18 @@ export class ZephyrConfigTreeItem extends vscode.TreeItem {
       super(buildConfig.name, collapsibleState);
       this.tooltip = project.appRootPath;
 
+      const sysbuild = buildConfig.isSysbuild();
+      const sysbuildDescription = sysbuild ? ' [sysbuild]' : '';
+      const sysbuildContext = sysbuild ? '-sysbuild' : '';
+
       if(buildConfig.active) {
         this.iconPath = new vscode.ThemeIcon('folder-active');
-        this.description = `[${buildConfig.boardIdentifier}] [active]`;
-        this.contextValue = 'zephyr-build-config-active';
+        this.description = `[${buildConfig.boardIdentifier}] [active]${sysbuildDescription}`;
+        this.contextValue = `zephyr-build-config-active${sysbuildContext}`;
       } else {
         this.iconPath = new vscode.ThemeIcon('folder');
-        this.description = `[${buildConfig.boardIdentifier}] [not active]`;
-        this.contextValue = 'zephyr-build-config';
+        this.description = `[${buildConfig.boardIdentifier}] [not active]${sysbuildDescription}`;
+        this.contextValue = `zephyr-build-config${sysbuildContext}`;
       }
     }
 	}

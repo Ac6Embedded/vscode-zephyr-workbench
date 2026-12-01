@@ -1682,6 +1682,7 @@ export function activate(context: vscode.ExtensionContext) {
 					await setBuildConfigSysbuild(node.project, targetConfig, true);
 				}
 			}
+			requestAppRefresh();
 			vscode.window.showInformationMessage("Sysbuild enabled.");
 		})
 	);
@@ -1696,9 +1697,17 @@ export function activate(context: vscode.ExtensionContext) {
 					await setBuildConfigSysbuild(node.project, targetConfig, false);
 				}
 			}
+			requestAppRefresh();
 			vscode.window.showInformationMessage("Sysbuild disabled.");
 		})
 	);
+
+	// The checked entry of the Sysbuild submenu names the current state; choosing it changes nothing.
+	for (const state of ['enabled', 'disabled']) {
+		context.subscriptions.push(
+			vscode.commands.registerCommand(`zephyr-workbench-app-explorer.sysbuild.${state}`, () => undefined)
+		);
+	}
 
 
 	context.subscriptions.push(
