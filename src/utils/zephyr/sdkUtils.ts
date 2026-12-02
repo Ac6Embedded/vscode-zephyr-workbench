@@ -7,6 +7,7 @@ import { execFile } from "child_process";
 import { extract, getFirstDirectoryName7z } from "../installUtils";
 import { ZEPHYR_WORKBENCH_LIST_SDKS_SETTING_KEY, ZEPHYR_WORKBENCH_SETTING_SECTION_KEY, ZEPHYR_WORKBENCH_LIST_IARS_SETTING_KEY } from "../../constants";
 import { getGitTags, GitRemoteQueryOptions } from "../execUtils";
+import { normalizeSdkPathKey } from "./sdkPathKey";
 
 export const sdkRepoURL = "https://github.com/zephyrproject-rtos/sdk-ng/";
 
@@ -272,13 +273,17 @@ export function normalizeIarToolchainRoot(selectedPath: string): string {
 	return selectedPath;
 }
 
+/** Whether a listSDKs entry is the SDK at `key` (normalizeSdkPathKey), however its path is spelled. */
+function isSdkEntry(entry: unknown, key: string): boolean {
+	return typeof entry === 'string' && normalizeSdkPathKey(entry) === key;
+}
+
 export async function registerZephyrSDK(sdkPath: string) {
 	let listSDKs: string[] | undefined = await vscode.workspace.getConfiguration(ZEPHYR_WORKBENCH_SETTING_SECTION_KEY).get(ZEPHYR_WORKBENCH_LIST_SDKS_SETTING_KEY);
 	if(listSDKs) {
-		for(let fSdkPath of listSDKs) {
-			if(fSdkPath === sdkPath) {
-				throw new Error(`This SDK [${sdkPath}] is already registered.`);
-			}
+		const key = normalizeSdkPathKey(sdkPath);
+		if(listSDKs.some(fSdkPath => isSdkEntry(fSdkPath, key))) {
+			throw new Error(`This SDK [${sdkPath}] is already registered.`);
 		}
 		listSDKs.push(sdkPath);
 		await vscode.workspace.getConfiguration(ZEPHYR_WORKBENCH_SETTING_SECTION_KEY).update(ZEPHYR_WORKBENCH_LIST_SDKS_SETTING_KEY, listSDKs, vscode.ConfigurationTarget.Global);
@@ -318,18 +323,22 @@ export async function registerIARToolchain(iar: {
 	);
   }
 
+/**
+ * Remove an SDK from listSDKs. The entry is found by folder, not by exact text:
+ * the path may be spelled differently than it was stored (VS Code gives a
+ * lower-case drive letter in fsPath, an imported path keeps what was typed).
+ * Every entry for that folder goes, so a duplicate registered under another
+ * spelling does not keep the SDK in the list.
+ */
 export async function unregisterZephyrSDK(sdkPath: string) {
 	let listSDKs: string[] | undefined = await vscode.workspace.getConfiguration(ZEPHYR_WORKBENCH_SETTING_SECTION_KEY).get(ZEPHYR_WORKBENCH_LIST_SDKS_SETTING_KEY);
 	if(listSDKs) {
-		for(let fSdkPath of listSDKs) {
-			if(fSdkPath === sdkPath) {
-				let index = listSDKs.indexOf(sdkPath, 0);
-				listSDKs.splice(index, 1);
-				await vscode.workspace.getConfiguration(ZEPHYR_WORKBENCH_SETTING_SECTION_KEY).update(ZEPHYR_WORKBENCH_LIST_SDKS_SETTING_KEY, listSDKs, vscode.ConfigurationTarget.Global);
-				return;
-			}
+		const key = normalizeSdkPathKey(sdkPath);
+		const kept = listSDKs.filter(fSdkPath => !isSdkEntry(fSdkPath, key));
+		if(kept.length === listSDKs.length) {
+			throw new Error(`This SDK [${sdkPath}] is not found.`);
 		}
-		throw new Error(`This SDK [${sdkPath}] is not found.`);
+		await vscode.workspace.getConfiguration(ZEPHYR_WORKBENCH_SETTING_SECTION_KEY).update(ZEPHYR_WORKBENCH_LIST_SDKS_SETTING_KEY, kept, vscode.ConfigurationTarget.Global);
 	} else {
 		throw new Error(`Cannot unregister SDK: setting value corrupted, please edit the settings.json `);
 	}
