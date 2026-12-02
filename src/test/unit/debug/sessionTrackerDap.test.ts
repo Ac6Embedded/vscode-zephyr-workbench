@@ -7,7 +7,7 @@
 import { strict as assert } from 'assert';
 import * as vscode from 'vscode';
 import {
-  adapterTrackerFor, debugSessionsFor, endDebugSessionForTests, findWorkbenchSession, onWorkbenchSessionChange, OUTPUT_RING_LINES,
+  adapterTrackerFor, debugSessionsFor, hasRunningSessionOfEntry, endDebugSessionForTests, findWorkbenchSession, onWorkbenchSessionChange, OUTPUT_RING_LINES,
   outputAfter, outputTail, resetDebugSessionTrackingForTests, startDebugSessionTracking, trackDebugSessionForTests,
   waitForNewWorkbenchSession, waitForStop, workbenchDebugSessions,
 } from '../../../debug/sessionTracker';
@@ -295,5 +295,43 @@ describe('debug/sessionTracker adapter tracking', () => {
     } finally {
       Object.assign(vscodeStub.debug, saved);
     }
+  });
+});
+
+describe('debug/sessionTracker running session of an entry', () => {
+  const folder = (fsPath: string) => ({ uri: { fsPath } });
+  beforeEach(() => resetDebugSessionTrackingForTests());
+
+  it('tells an entry with a running Cortex-Debug session, whatever the type of the entry is', () => {
+    assert.equal(hasRunningSessionOfEntry({ name: NAME, type: 'zephyr-workbench' }, folder('/work/app')), false);
+    trackDebugSessionForTests(session('one', { type: 'cortex-debug' }));
+    assert.equal(hasRunningSessionOfEntry({ name: NAME, type: 'zephyr-workbench' }, folder('/work/app')), true);
+    assert.equal(hasRunningSessionOfEntry({ name: NAME, type: 'cortex-debug' }, folder('/work/app')), true);
+  });
+
+  it('does not take another application of the workspace, with the same entry name, for it', () => {
+    trackDebugSessionForTests(session('one', { type: 'cortex-debug', folder: '/work/appA' }));
+    assert.equal(hasRunningSessionOfEntry({ name: NAME }, folder('/work/appA')), true);
+    assert.equal(hasRunningSessionOfEntry({ name: NAME }, folder('/work/appB')), false);
+  });
+
+  it('only counts a Cortex-Debug session, and another entry name is another entry', () => {
+    trackDebugSessionForTests(session('one', { type: 'cppdbg' }));
+    assert.equal(hasRunningSessionOfEntry({ name: NAME }, folder('/work/app')), false);
+    resetDebugSessionTrackingForTests();
+    trackDebugSessionForTests(session('two', { type: 'cortex-debug' }));
+    assert.equal(hasRunningSessionOfEntry({ name: 'Zephyr Workbench Debug [other]' }, folder('/work/app')), false);
+  });
+
+  it('answers no without a name or without a folder', () => {
+    trackDebugSessionForTests(session('one', { type: 'cortex-debug' }));
+    assert.equal(hasRunningSessionOfEntry({}, folder('/work/app')), false);
+    assert.equal(hasRunningSessionOfEntry({ name: NAME }, undefined), false);
+  });
+
+  it('stops telling it once the session has ended', () => {
+    trackDebugSessionForTests(session('one', { type: 'cortex-debug' }));
+    endDebugSessionForTests('one');
+    assert.equal(hasRunningSessionOfEntry({ name: NAME }, folder('/work/app')), false);
   });
 });

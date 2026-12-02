@@ -11,6 +11,7 @@ import {
   syncLaunchConfigurationProjectPaths,
 } from '../utils/debugTools/debugUtils';
 import { runWestBuildPreLaunch } from '../utils/debugTools/debugPreLaunch';
+import { hasRunningSessionOfEntry } from '../debug/sessionTracker';
 import { WestRunner } from '../debug/runners/WestRunner';
 import { ZephyrApplication } from '../models/ZephyrApplication';
 import { activateCortexDebug, ensureCortexDebugAvailable } from '../debug/backends/cortexDebugExtension';
@@ -68,6 +69,14 @@ export class ZephyrWestServerDebugConfigurationProvider implements vscode.DebugC
     if (!config.type && !config.request && !config.name) {
       // F5 with no launch.json: this type has no meaningful default config.
       return null;
+    }
+
+    // VS Code resolves the entry of a running session again for the Restart button. The server and
+    // the Cortex-Debug session are already there, and a build would leave the new binary unflashed:
+    // returning undefined leaves the running session as it is, and the restart request goes on.
+    if (hasRunningSessionOfEntry(config, folder)) {
+      getDebugServerOutputChannel().appendLine(`[session] '${config.name}' already has a running session: no build, no new server`);
+      return undefined;
     }
 
     if (!(await ensureCortexDebugAvailable('resolve'))) {

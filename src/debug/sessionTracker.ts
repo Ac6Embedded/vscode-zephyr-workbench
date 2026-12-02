@@ -364,6 +364,22 @@ export function workbenchDebugSessions(): TrackedDebugSession[] {
   return [...sessions.values()].sort((a, b) => a.startedAt - b.startedAt);
 }
 
+/**
+ * Whether the launch.json entry `entry` of `folder` has a Cortex-Debug session running now.
+ * That session has the name of the entry, whatever the type of the entry is. VS Code resolves
+ * an entry again for the Restart button, and nothing in what it gives the providers tells a
+ * restart from a second start of the same entry, so both come out true here. The folder is
+ * part of the answer: freestanding applications all get the same default entry name.
+ */
+export function hasRunningSessionOfEntry(
+  entry: { name?: unknown; [key: string]: unknown },
+  folder: { uri: { fsPath: string } } | undefined,
+): boolean {
+  return typeof entry.name === 'string' && folder !== undefined
+    && [...sessions.values()].some(tracked =>
+      tracked.name === entry.name && tracked.type === 'cortex-debug' && tracked.workspaceFolder === folder.uri.fsPath);
+}
+
 /** A running session by its short id, else undefined; `ended` says whether it ran in this window and ended. */
 export function findWorkbenchSession(shortId: string): { tracked?: TrackedDebugSession; ended?: TrackedDebugSession } {
   const tracked = [...sessions.values()].find(entry => entry.shortId === shortId);

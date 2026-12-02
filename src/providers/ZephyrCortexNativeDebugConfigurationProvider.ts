@@ -9,7 +9,9 @@ import {
   syncLaunchConfigurationProjectPaths,
 } from '../utils/debugTools/debugUtils';
 import { runWestBuildPreLaunch } from '../utils/debugTools/debugPreLaunch';
+import { getDebugServerOutputChannel } from '../debug/backends/serverProcess';
 import { ZW_SERVER_TOKEN_KEY } from '../debug/backends/types';
+import { hasRunningSessionOfEntry } from '../debug/sessionTracker';
 
 /**
  * Pre-launch parity for the native cortex-debug backend: the entries the
@@ -44,7 +46,11 @@ export class ZephyrCortexNativeDebugConfigurationProvider implements vscode.Debu
         : folder.uri.fsPath);
       const buildConfigName = extractDebugBuildConfigName(config.name);
       syncLaunchConfigurationProjectPaths(config, project, buildConfigName);
-      if (buildConfigName) {
+      // VS Code resolves the entry of a running session again for the Restart button, which only
+      // resets the target: a build would leave the new binary unflashed.
+      if (hasRunningSessionOfEntry(config, folder)) {
+        getDebugServerOutputChannel().appendLine(`[session] '${config.name}' already has a running session: no build`);
+      } else if (buildConfigName) {
         await runWestBuildPreLaunch(project, buildConfigName);
       }
     } catch (error) {
