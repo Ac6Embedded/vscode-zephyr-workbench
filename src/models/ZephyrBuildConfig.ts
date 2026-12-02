@@ -3,6 +3,7 @@ import fs from "fs";
 import path from 'path';
 import { ZephyrApplication } from "./ZephyrApplication";
 import { prependRustBinPath } from "./ToolchainInstallations";
+import type { WestWorkspace } from "./WestWorkspace";
 import { getBuildEnv, loadConfigEnv, resolveStoredEnvValue } from "../utils/env/zephyrEnvUtils";
 import {
   buildTerminalEnvCommands,
@@ -32,6 +33,8 @@ import {
   ZEPHYR_WORKBENCH_PATH_TO_ENV_SCRIPT_SETTING_KEY,
 } from '../constants';
 import { composeWestBuildArgs, expandAndNormalizeWestArgs, normalizeWestFlagDValue } from '../utils/zephyr/westArgUtils';
+import { CMAKE_SETTING_KEYS, withoutCmakeSettings } from '../utils/zephyr/cmakeSettingsFile';
+import { prepareWestBuildExecution } from '../utils/zephyr/westBuildExecution';
 import { getPyOcdTargetFromRunnersYaml, readRunnersYamlFile, readRunnersYamlForProject } from '../utils/zephyr/runnersYamlUtils';
 
 export class ZephyrBuildConfig {
@@ -170,13 +173,9 @@ export class ZephyrBuildConfig {
       BUILD_DIR: this.getBuildDir(application),
     };
 
-    const envVars = { ...this.envVars };
-
-    if (this.sysbuild === "true") {
-      delete envVars.EXTRA_CONF_FILE;
-    }
-
-    const additionalEnv = getBuildEnv(envVars);
+    // The build configuration settings reach CMake through the build's -C file, never the
+    // environment, which every image of a sysbuild build reads (see CMAKE_SETTING_KEYS).
+    const additionalEnv = getBuildEnv(withoutCmakeSettings(this.envVars));
     baseEnv = { ...baseEnv, ...additionalEnv };
     return baseEnv;
   }
@@ -248,7 +247,8 @@ export class ZephyrBuildConfig {
 
     // "Zephyr build system" holds anything Zephyr / west / CMake actually consume:
     // ZEPHYR_BASE, BOARD, plus user-configured Zephyr env vars from west.yml or the
-    // build-config UI (EXTRA_CONF_FILE, BOARD_ROOT, DTS_ROOT, SNIPPETS, ...).
+    // build-config UI (BOARD_ROOT, DTS_ROOT, SNIPPETS, ...). The settings the build
+    // passes to CMake (EXTRA_CONF_FILE, SHIELD, ...) are only shown, in "Build settings".
     // "Other env variables" holds names we synthesize ourselves for the user's
     // convenience — nothing outside this extension reads them: BUILD_DIR is our
     // internal convention for the per-config build dir, WEST_ARGS / WEST_FLAGS_D
@@ -322,8 +322,35 @@ export class ZephyrBuildConfig {
       shellType,
       env,
       groups: normalizedGroups,
+      infoGroups: ZephyrBuildConfig.buildSettingsInfoGroups(application, westWorkspace, buildConfig, shellType),
       cwd: fs.existsSync(buildConfig.getBuildDir(application)) ? buildConfig.getBuildDir(application) : application.appRootPath,
     };
+  }
+
+  /**
+   * The terminal's "Build settings" group: the settings the build passes to CMake instead
+   * of the environment, and, once a build has written its -C file, the clean rebuild
+   * command, the one the Build button runs, for typing it by hand.
+   */
+  private static buildSettingsInfoGroups(
+    application: ZephyrApplication,
+    westWorkspace: WestWorkspace,
+    buildConfig: ZephyrBuildConfig,
+    shellType: string,
+  ): TerminalEnvGroup[] {
+    const settings = getBuildEnv(Object.fromEntries(
+      CMAKE_SETTING_KEYS.map(key => [key, buildConfig.envVars[key]]),
+    ));
+    const info: { [key: string]: string } = normalizeEnvRecordForShell(shellType, settings);
+    try {
+      const pristineBuild = prepareWestBuildExecution(application, westWorkspace, buildConfig, { pristine: 'always', shellKind: shellType });
+      if (pristineBuild.cmakeSettingsFile && fileExists(pristineBuild.cmakeSettingsFile.path)) {
+        info.PRISTINE_BUILD_COMMAND = pristineBuild.command;
+      }
+    } catch {
+      // Without a command line the group still shows the settings.
+    }
+    return [{ label: 'Build settings (passed to CMake by the build, not exported)', env: info }];
   }
 
   // Reuse path only: the shell is already running, so we have no choice but to
@@ -337,7 +364,7 @@ export class ZephyrBuildConfig {
   ): void {
     const context = ZephyrBuildConfig.buildTerminalContext(application, buildConfig);
     const envScriptForShell = normalizePathForShell(context.shellType, envScript);
-    const { setCommands, echoCommands } = buildTerminalEnvCommands(context.shellType, context.groups);
+    const { setCommands, echoCommands } = buildTerminalEnvCommands(context.shellType, context.groups, context.infoGroups);
 
     const setupCommand = concatCommands(
       context.shellType,
@@ -368,7 +395,7 @@ export class ZephyrBuildConfig {
       cwd: context.cwd,
     };
 
-    return createSetupTerminal(opts, context.shellType, envScript, context.groups);
+    return createSetupTerminal(opts, context.shellType, envScript, context.groups, context.infoGroups);
   }
 
   static getTerminal(application: ZephyrApplication, buildConfig: ZephyrBuildConfig): vscode.Terminal {

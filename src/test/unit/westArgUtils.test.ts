@@ -6,8 +6,6 @@ import {
   ExpandWestArgsOptions,
   getWestBuildSourceDirArgValue,
   hasWestBuildSourceDirArg,
-  moveSysbuildMainImageEnvToFlagsD,
-  withoutSysbuildMainImageEnv,
   splitWestBuildArgs,
 } from '../../utils/zephyr/westArgUtils';
 
@@ -251,73 +249,5 @@ describe('expandAndNormalizeWestArgs', () => {
         '-s app -- -DFOO=1',
       );
     });
-  });
-});
-
-describe('moveSysbuildMainImageEnvToFlagsD', () => {
-  it('scopes the conf files of the environment to the application, so MCUboot does not inherit them', () => {
-    const { env, flagsD } = moveSysbuildMainImageEnvToFlagsD({
-      BOARD: 'nrf52840dk', CONF_FILE: 'prj_ble.conf', EXTRA_CONF_FILE: '/a/one.conf;/a/two.conf',
-    }, 'my_app', 'bash');
-    assert.deepEqual(env, { BOARD: 'nrf52840dk' });
-    assert.deepEqual(flagsD, ["-Dmy_app_CONF_FILE='prj_ble.conf'", "-Dmy_app_EXTRA_CONF_FILE='/a/one.conf;/a/two.conf'"]);
-  });
-
-  it('quotes the value for the shell that runs the command', () => {
-    const input = { EXTRA_CONF_FILE: 'C:\\ws\\a b.conf;C:\\ws\\c.conf' };
-    assert.deepEqual(moveSysbuildMainImageEnvToFlagsD(input, 'app', 'cmd.exe').flagsD,
-      ['-Dapp_EXTRA_CONF_FILE="C:\\ws\\a b.conf;C:\\ws\\c.conf"']);
-    assert.deepEqual(moveSysbuildMainImageEnvToFlagsD(input, 'app', 'pwsh.exe').flagsD,
-      ["-Dapp_EXTRA_CONF_FILE='C:\\ws\\a b.conf;C:\\ws\\c.conf'"]);
-  });
-
-  it('leaves a value the shell cannot take as one literal word in the environment', () => {
-    const { env, flagsD } = moveSysbuildMainImageEnvToFlagsD({ EXTRA_CONF_FILE: '%TEMP%\\x.conf' }, 'app', 'cmd.exe');
-    assert.deepEqual(env, { EXTRA_CONF_FILE: '%TEMP%\\x.conf' });
-    assert.deepEqual(flagsD, []);
-  });
-
-  it('leaves the environment alone when there is no conf file', () => {
-    const input = { BOARD: 'nrf52840dk' };
-    const { env, flagsD } = moveSysbuildMainImageEnvToFlagsD(input, 'app', 'bash');
-    assert.deepEqual(env, input);
-    assert.deepEqual(flagsD, []);
-  });
-
-  it('does not change the environment it is given', () => {
-    const input = { EXTRA_CONF_FILE: '/a/one.conf' };
-    moveSysbuildMainImageEnvToFlagsD(input, 'app', 'bash');
-    assert.deepEqual(input, { EXTRA_CONF_FILE: '/a/one.conf' });
-  });
-
-  it('keeps the -D flag the user already wrote, scoped or not, and adds no second one', () => {
-    const input = { EXTRA_CONF_FILE: '/a/one.conf', CONF_FILE: 'prj.conf' };
-    for (const defined of ['-DEXTRA_CONF_FILE=/b/mine.conf', '-Dapp_EXTRA_CONF_FILE=/b/mine.conf']) {
-      const { env, flagsD } = moveSysbuildMainImageEnvToFlagsD(input, 'app', 'bash', `${defined} -DOTHER=1`);
-      assert.deepEqual(env, {});
-      assert.deepEqual(flagsD, ["-Dapp_CONF_FILE='prj.conf'"]);
-    }
-  });
-
-  it('does not mistake a variable with a longer name, or another image, for the same one', () => {
-    assert.deepEqual(moveSysbuildMainImageEnvToFlagsD({ CONF_FILE: 'prj.conf' }, 'app', 'bash', '-DEXTRA_CONF_FILE=x').flagsD,
-      ["-Dapp_CONF_FILE='prj.conf'"]);
-    assert.deepEqual(moveSysbuildMainImageEnvToFlagsD({ CONF_FILE: 'prj.conf' }, 'app', 'bash', '-Dmcuboot_CONF_FILE=x').flagsD,
-      ["-Dapp_CONF_FILE='prj.conf'"]);
-  });
-});
-
-describe('withoutSysbuildMainImageEnv', () => {
-  it('drops the conf files when the build uses sysbuild', () => {
-    assert.deepEqual(
-      withoutSysbuildMainImageEnv({ BOARD: 'b', CONF_FILE: 'a', EXTRA_CONF_FILE: ['x'], SNIPPETS: ['s'] }, true),
-      { BOARD: 'b', SNIPPETS: ['s'] });
-  });
-
-  it('keeps everything otherwise, and never changes its input', () => {
-    const input = { CONF_FILE: 'a', EXTRA_CONF_FILE: ['x'] };
-    assert.deepEqual(withoutSysbuildMainImageEnv(input, false), input);
-    withoutSysbuildMainImageEnv(input, true);
-    assert.deepEqual(input, { CONF_FILE: 'a', EXTRA_CONF_FILE: ['x'] });
   });
 });

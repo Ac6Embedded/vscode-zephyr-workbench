@@ -27,7 +27,8 @@ import { ZephyrBuildConfig } from '../../models/ZephyrBuildConfig';
 import { execWestCommandWithEnv, execWestCommandWithEnvAsync, westTmpBuildCmakeOnlyCommand, type WestRunOptions } from '../../commands/WestCommands';
 import { ParsedRunnersYaml, findRunnersYamlForProject, getRunnerPathFromRunnersYaml, readRunnersYamlFile, readRunnersYamlForBuildDir, readRunnersYamlForProject } from '../zephyr/runnersYamlUtils';
 import { readDomainsForBuildDir } from '../zephyr/domainsYamlUtils';
-import { composeWestBuildArgs, expandAndNormalizeWestArgs, hasWestBuildSourceDirArg, withoutSysbuildMainImageEnv } from '../zephyr/westArgUtils';
+import { composeWestBuildArgs, expandAndNormalizeWestArgs, hasWestBuildSourceDirArg } from '../zephyr/westArgUtils';
+import { withoutCmakeSettings } from '../zephyr/cmakeSettingsFile';
 import { mergeOpenocdBuildFlag } from './debugToolSelectionUtils';
 import { cleanupEmptyWorkspaceSettings } from '../vscodeWorkspaceCleanup';
 import { ZW_DEBUG_TYPE, getDefaultGdbPort } from '../../debug/backends/types';
@@ -775,7 +776,7 @@ export function getWestWrapperEnv(project: ZephyrApplication, buildConfig: Zephy
       ...westWorkspace.buildEnv,
       ...project.getToolchainEnv(),
     }, project.selectedRustToolchainInstallation?.binPath),
-    ...withoutSysbuildMainImageEnv(buildConfig.envVars, buildConfig.isSysbuild()),
+    ...withoutCmakeSettings(buildConfig.envVars),
   };
   const venvPath = getDebugSessionVenvPath(project);
   if (venvPath) {
