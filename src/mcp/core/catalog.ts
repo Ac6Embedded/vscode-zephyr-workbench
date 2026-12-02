@@ -292,7 +292,7 @@ export const TOOL_CATALOG: readonly ToolMeta[] = [
       persist_temporary: z.boolean().optional().describe('Also save the values that differ in build/zephyr/.config from what the configuration files give, which is what the user changed in menuconfig, guiconfig or the Kconfig Manager and the next build would otherwise discard, checked like assignments, which win for the same symbol. Refused while the Kconfig Manager of that build has unsaved edits, and after a configuration file changed since the last configure.'),
       target: z.enum(['prj_conf', 'fragment']).optional().describe('prj_conf, the default, writes the application configuration file the build merges; fragment writes the .conf file named by fragment_path.'),
       fragment_path: z.string().optional().describe('Absolute path of a .conf file inside the application, for target fragment. It is created when missing.'),
-      register_fragment: z.boolean().optional().describe('With target fragment: add the file to EXTRA_CONF_FILE of the build configuration when the build does not merge it yet. Not available for sysbuild configurations.'),
+      register_fragment: z.boolean().optional().describe('With target fragment: add the file to EXTRA_CONF_FILE of the build configuration when the build does not merge it yet.'),
       dry_run: z.boolean().optional().describe('Check the assignments and report what would change, without writing anything.'),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },

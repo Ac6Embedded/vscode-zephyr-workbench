@@ -38,7 +38,7 @@ import { expandAndNormalizeWestArgs, ExpandWestArgsOptions } from '../utils/zeph
 import { findArmGnuToolchainInstallation, getWestWorkspace, msleep, tryGetZephyrSdkInstallation } from '../utils/utils';
 import { getStaticFlashRunnerNames } from '../utils/debugTools/debugUtils';
 import { normalizeStoredToolchainVariant } from '../utils/toolchainSelection';
-import { prepareWestBuildExecution } from '../utils/zephyr/westBuildExecution';
+import { prepareWestBuildExecution, writeCmakeSettingsFile } from '../utils/zephyr/westBuildExecution';
 import { readRunnersYamlForProject } from '../utils/zephyr/runnersYamlUtils';
 import { cleanupEmptyWorkspaceSettings } from '../utils/vscodeWorkspaceCleanup';
 import {
@@ -1281,6 +1281,9 @@ export class ZephyrTaskProvider implements vscode.TaskProvider {
 
       fullCommand = execution.command;
       options.env = execution.env;
+      if (execution.cmakeSettingsFile) {
+        writeCmakeSettingsFile(execution.cmakeSettingsFile);
+      }
       if (execution.needsConfigure) {
         (_task.definition as Record<string, unknown>).__westBuildStatePath = execution.buildDirPath;
         (_task.definition as Record<string, unknown>).__westBuildState = JSON.stringify(execution.buildState);

@@ -540,15 +540,14 @@ describe('set_kconfig', () => {
       assert.deepEqual(w.registered, []);
     });
 
-    it('refuses to register a fragment for sysbuild, whose builds never see EXTRA_CONF_FILE', async () => {
+    it('registers a fragment for sysbuild too, whose builds pass EXTRA_CONF_FILE to the application', async () => {
       w.sysbuild = true;
-      const error = await errorOf(set({
-        assignments: [{ symbol: 'LOG', value: 'y' }], target: 'fragment', fragment_path: path.join(w.appRoot, 'debug.conf'), register_fragment: true,
-      }));
-      assert.equal(error.code, 'INVALID_ARGUMENT');
-      const result = await set({ assignments: [{ symbol: 'LOG', value: 'y' }], target: 'fragment', fragment_path: path.join(w.appRoot, 'debug.conf'), dry_run: true });
-      assert.match(result.in_build_note, /prj_conf/);
-      assert.doesNotMatch(result.in_build_note, /register_fragment/);
+      const fragment = path.join(w.appRoot, 'debug.conf');
+      const preview = await set({ assignments: [{ symbol: 'LOG', value: 'y' }], target: 'fragment', fragment_path: fragment, dry_run: true });
+      assert.match(preview.in_build_note, /register_fragment/);
+      const result = await set({ assignments: [{ symbol: 'LOG', value: 'y' }], target: 'fragment', fragment_path: fragment, register_fragment: true });
+      assert.equal(result.target.registered, true);
+      assert.deepEqual(w.registered, [fragment]);
     });
   });
 });

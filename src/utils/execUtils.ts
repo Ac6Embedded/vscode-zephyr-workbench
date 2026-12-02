@@ -810,6 +810,28 @@ export function getShellCdCommand(shell: string, cwd: string): string {
   }
 }
 
+/**
+ * A command printing `text` as it is: one single-quoted word for POSIX shells
+ * and PowerShell, the text for cmd.exe, whose echo prints its line verbatim
+ * once the operators outside double quotes are escaped with ^. Text a shell
+ * cannot quote that way falls back to double quotes.
+ */
+export function getShellEchoLiteralCommand(shell: string, text: string): string {
+  const echoCommand = getShellEchoCommand(shell);
+  if (shell === 'cmd.exe') {
+    let inQuotes = false;
+    const escaped = [...text].map(char => {
+      if (char === '"') {
+        inQuotes = !inQuotes;
+      }
+      return !inQuotes && /[&|<>^]/.test(char) ? `^${char}` : char;
+    }).join('');
+    return `${echoCommand} ${escaped}`;
+  }
+  const quoted = quoteLiteralForShell(shell, text);
+  return `${echoCommand} ${quoted ?? `"${text}"`}`;
+}
+
 export function getShellEchoCommand(shell: string): string {
   switch (shell) {
     case 'bash':
@@ -941,9 +963,10 @@ export function createSetupTerminal(
   shellKind: string,
   envScript: string,
   groups: TerminalEnvGroup[],
+  infoGroups: TerminalEnvGroup[] = [],
 ): vscode.Terminal {
   const sourceCommand = getShellSourceCommand(shellKind, normalizePathForShell(shellKind, envScript));
-  const { echoCommands, bannerLines } = buildTerminalEnvCommands(shellKind, groups);
+  const { echoCommands, bannerLines } = buildTerminalEnvCommands(shellKind, groups, infoGroups);
 
   const startupArgs = buildStartupSetupShellArgs(shellKind, [sourceCommand, ...echoCommands]);
   if (startupArgs) {
@@ -986,11 +1009,17 @@ export interface TerminalEnvGroup {
  *
  * `bannerLines` is the same banner as plain text, one line per echo command.
  *
+ * `infoGroups` are only shown, after `groups`: values the terminal does not
+ * set, such as settings the build passes to CMake. Their lines are echoed as
+ * one literal word where the shell allows it, so a value holding quotes (a
+ * command) prints as it is.
+ *
  * Empty groups are skipped.
  */
 export function buildTerminalEnvCommands(
   shellType: string,
   groups: TerminalEnvGroup[],
+  infoGroups: TerminalEnvGroup[] = [],
 ): { setCommands: string[]; echoCommands: string[]; bannerLines: string[] } {
   const echoCommand = getShellEchoCommand(shellType);
 
@@ -998,14 +1027,16 @@ export function buildTerminalEnvCommands(
   const bannerLines: string[] = ['======= Zephyr Workbench Environment ======='];
   const echoCommands: string[] = [`${echoCommand} "${bannerLines[0]}"`];
 
-  for (const group of groups) {
+  const addGroup = (group: TerminalEnvGroup, injected: boolean) => {
     const entries = Object.entries(group.env);
     if (entries.length === 0) {
-      continue;
+      return;
     }
 
-    for (const [key, value] of entries) {
-      setCommands.push(getShellSetEnvCommand(shellType, key, String(value)));
+    if (injected) {
+      for (const [key, value] of entries) {
+        setCommands.push(getShellSetEnvCommand(shellType, key, String(value)));
+      }
     }
 
     const label = `----- ${group.label} -----`;
@@ -1015,9 +1046,13 @@ export function buildTerminalEnvCommands(
       // Echo the value exactly as injected — a transformed display value
       // would not match what `echo $KEY` shows in the terminal.
       bannerLines.push(`${key}=${String(value)}`);
-      echoCommands.push(`${echoCommand} ${key}="${String(value)}"`);
+      echoCommands.push(injected
+        ? `${echoCommand} ${key}="${String(value)}"`
+        : getShellEchoLiteralCommand(shellType, `${key}=${String(value)}`));
     }
-  }
+  };
+  groups.forEach(group => addGroup(group, true));
+  infoGroups.forEach(group => addGroup(group, false));
 
   const footer = '============================================';
   bannerLines.push(footer);
