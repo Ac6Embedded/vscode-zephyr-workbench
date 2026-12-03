@@ -7,6 +7,7 @@ import { ZephyrApplication } from "../models/ZephyrApplication";
 import { ZephyrBoard } from "../models/ZephyrBoard";
 import { ArmGnuToolchainInstallation, normalizeArmGnuTargetTriple, RustToolchainInstallation, ZephyrSdkInstallation, IarToolchainInstallation } from "../models/ToolchainInstallations";
 import { getCachedGlobalSdks } from "./zephyr/globalSdkService";
+import { normalizeSdkPathKey } from './zephyr/sdkPathKey';
 import { ZephyrSample } from "../models/ZephyrSample";
 import { getEnvVarFormat, getOutputChannel, getShell } from "./execUtils";
 import { checkHostTools, checkEnvFile } from "./installUtils";
@@ -648,23 +649,7 @@ export async function getRegisteredZephyrSdkInstallations(): Promise<ZephyrSdkIn
   return zephyrSdkInstallations;
 }
 
-/**
- * Comparison key for SDK paths: realpath (symlinks), normalized, case-folded on
- * the case-insensitive platforms (win32 and default macOS). Shared by the
- * registered-vs-global merge and the tree's '[global]' badge so both agree.
- */
-export function normalizeSdkPathKey(p: string): string {
-  let resolved = p;
-  try {
-    resolved = fs.realpathSync(p);
-  } catch {
-    // Keep the original path when realpath fails (dangling entries).
-  }
-  const normalized = path.normalize(resolved);
-  return process.platform === 'win32' || process.platform === 'darwin'
-    ? normalized.toLowerCase()
-    : normalized;
-}
+export { normalizeSdkPathKey } from './zephyr/sdkPathKey';
 
 /**
  * Registered SDKs (listSDKs) merged with the auto-detected global SDKs, deduped
