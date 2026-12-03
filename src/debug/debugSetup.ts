@@ -304,7 +304,7 @@ async function buildCppdbgEntry(
   runner.serverPath = input.runnerPath;
   runner.serverAddress = input.gdbAddress;
   runner.serverPort = input.gdbPort;
-  config.serverStarted = runner.serverStartedPattern;
+  config.serverStarted = runner.serverStartedRegex;
   config.debugServerArgs = getWestDebugArgsForProject(runner, project, buildConfig, domain);
   config.debugServerArgs = runnerPathArg(config.debugServerArgs, runner.name, input.runnerPath);
   config.setupCommands = [];

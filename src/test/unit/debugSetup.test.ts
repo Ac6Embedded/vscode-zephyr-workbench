@@ -430,7 +430,7 @@ describe('debug setup: the Debug Manager Apply without its panel', () => {
       runner.serverPath = message.runnerPath;
       runner.serverAddress = message.gdbAddress;
       runner.serverPort = message.gdbPort;
-      config.serverStarted = runner.serverStartedPattern;
+      config.serverStarted = runner.serverStartedRegex;
       config.debugServerArgs = runnerPathArg(getWestDebugArgsForProject(runner, app, buildConfig, domainName), runner.name, message.runnerPath);
       config.setupCommands = [...getSetupCommands(message.programPath, runner.serverAddress, runner.serverPort, message.gdbMode, runner.name)];
       if (runner.name === 'pyocd' && runner.serverAddress && runner.serverPort) {
