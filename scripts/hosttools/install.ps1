@@ -1,5 +1,5 @@
 param (
-    [string]$InstallDir = "$env:USERPROFILE",
+    [string]$InstallDir = "$env:USERPROFILE\.zephyr-workbench",
     [switch]$OnlyCheck,
     [switch]$ReinstallVenv,
     [switch]$CreateVenv,
@@ -37,7 +37,7 @@ Options:
   -OnlyCheck             Perform only a check for required software packages without installing
   -ReinstallVenv         Remove the venv folder (see -VenvPath), create a new one and install Python requirements
   -CreateVenv            Create a Python venv (see -VenvPath) and install Python requirements; does not remove existing venv
-  -VenvPath              Optional. Full path to the Python virtual environment to create/use. Defaults to '<InstallDir>\.zinstaller\.venv'
+  -VenvPath              Optional. Full path to the Python virtual environment to create/use. Defaults to '<InstallDir>\.venv'
   -Tools                 Optional. Comma-separated subset of parts to install: gperf,cmake,ninja,dtc,git,wget,python,venv.
                          Base tools (yq, 7-Zip) run when a download is needed; the environment files are always processed.
                          Downloads use PowerShell by default; an installed wget is preferred with a PowerShell fallback.
@@ -60,7 +60,7 @@ Options:
                          Defaults to the Ac6 mirror.
 
 Arguments:
-  InstallDir             Optional. The directory where the Zephyr environment will be installed. Defaults to '$env:USERPROFILE\.zinstaller'
+  InstallDir             Optional. The host tools folder to install into. Defaults to '$env:USERPROFILE\.zephyr-workbench'
 
 Examples:
   install.ps1
@@ -68,7 +68,7 @@ Examples:
   install.ps1 -OnlyCheck
   install.ps1 -ReinstallVenv
   install.ps1 -CreateVenv -VenvPath "D:\zw\.venv"
-  install.ps1 "C:\my\install\path" -ReinstallVenv -VenvPath "C:\my\install\path\.zinstaller\.venv"
+  install.ps1 "C:\my\install\path" -ReinstallVenv -VenvPath "C:\my\install\path\.venv"
   install.ps1 "C:\my\install\path" -OnlyCheck
   install.ps1 -Tools cmake,ninja
   install.ps1 -UseSystemPython
@@ -172,7 +172,7 @@ if ($script:SelectedSteps.Count -gt 0) {
 }
 
 # Check if an install directory argument is provided
-$InstallDirectory = Join-Path -Path $InstallDir -ChildPath ".zinstaller"
+$InstallDirectory = $InstallDir
 
 # Check if the path is relative and convert it to absolute based on the current working directory
 if (-not [System.IO.Path]::IsPathRooted($InstallDirectory)) {
@@ -1505,7 +1505,7 @@ if ($script:PythonMode -eq 'system') {
 $fullRun = ($script:SelectedSteps.Count -eq 0)
 $envLines = @(
     '# env.yml',
-    '# ZInstaller Workspace Environment Manifest',
+    '# Zephyr Workbench Host Tools Environment Manifest',
     '# Defines workspace tools, runners, and Zephyr compatibility metadata',
     '',
     'global:',

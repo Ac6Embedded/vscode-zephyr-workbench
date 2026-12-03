@@ -9,7 +9,7 @@ import fs, { accessSync, existsSync } from "fs";
 import path from "path";
 import os from "os";
 import { getConfiguredWorkbenchPath, resolveConfiguredPath } from "../execUtils";
-import { isGlobalSdkSettingValue } from "../utils";
+import { getInternalDirRealPath, getInternalToolsDirRealPath, isGlobalSdkSettingValue } from "../utils";
 import { resolveDefaultGlobalSdk } from "../zephyr/globalSdkService";
 import { normalizePath } from "../env/envYamlUtils";
 import { readEnvYamlObject } from "../env/envYamlFileUtils";
@@ -300,7 +300,7 @@ export function resolveEclairSdkDir(sdkFromSettings: string | undefined): string
   // TODO: Improve the Fallback
   const candidates = [
     process.env.ZEPHYR_SDK_INSTALL_DIR,
-    path.join(process.env.USERPROFILE ?? "", ".zinstaller", "tools", "zephyr-sdk"),
+    path.join(getInternalToolsDirRealPath(), "zephyr-sdk"),
   ];
 
   for (const c of candidates) {
@@ -336,12 +336,7 @@ export function buildEclairAnalysisEnv(input: EclairEnvInput): Record<string, st
     extra_paths.push(path.join(sdk, "cmake", "bin"));
     extra_paths.push(path.join(sdk, "ninja"));
   }
-  const westFromInstaller = path.join(
-    process.env.USERPROFILE ?? "",
-    ".zinstaller",
-    ".venv",
-    "Scripts"
-  );
+  const westFromInstaller = path.join(getInternalDirRealPath(), ".venv", "Scripts");
   if (existsSync(westFromInstaller)) {
     extra_paths.push(westFromInstaller);
   }
@@ -692,13 +687,7 @@ function cmake_reports_options(reports: string[] | undefined) {
 
 function get_west_cmd() {
   if (process.platform === "win32") {
-    const westFromInstaller = path.join(
-      process.env.USERPROFILE ?? "",
-      ".zinstaller",
-      ".venv",
-      "Scripts",
-      "west.exe"
-    );
+    const westFromInstaller = path.join(getInternalDirRealPath(), ".venv", "Scripts", "west.exe");
     try {
       accessSync(westFromInstaller);
       return `& "${westFromInstaller}"`;

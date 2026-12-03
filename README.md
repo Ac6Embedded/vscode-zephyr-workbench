@@ -41,7 +41,7 @@ The extension is available on the [VS Code Marketplace](https://marketplace.visu
 ## Quick Start
 
 1. Click on the Workbench for Zephyr icon in the activity bar
-2. [Install Host Tools](https://z-workbench.com/docs/documentation/installation): the native tools are downloaded into `${USERDIR}/.zinstaller` (takes ~5 minutes)
+2. [Install Host Tools](https://z-workbench.com/docs/documentation/installation): the native tools are downloaded into `${USERDIR}/.zephyr-workbench` (takes ~5 minutes)
 3. [Add a toolchain](https://z-workbench.com/docs/documentation/sdk): import an official Zephyr SDK or register an already installed one
 4. [Add a west workspace](https://z-workbench.com/docs/documentation/west-workspace): from a template, a repository, a local folder or a manifest file (takes ~10 minutes)
 5. [Create a new application](https://z-workbench.com/docs/documentation/application): select the west workspace, the toolchain, the board and a sample project

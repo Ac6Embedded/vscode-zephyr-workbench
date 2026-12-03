@@ -6,7 +6,7 @@ param (
 
 $Tools = $ToolsArg -split ','
 
-$BaseDirectory = Join-Path -Path $env:USERPROFILE -ChildPath ".zinstaller"
+$BaseDirectory = Join-Path -Path $env:USERPROFILE -ChildPath ".zephyr-workbench"
 $SelectedOperatingSystem = "windows"
 
 $ScriptPath = $MyInvocation.MyCommand.Path
@@ -17,7 +17,7 @@ function Show-Help {
 Usage: install.ps1 -D <InstallDir> -Tools <tool1>[,tool2,tool3 ...]
 
 Arguments:
-  InstallDir  The directory where the Zephyr environment will be installed. Defaults to '$env:USERPROFILE\.zinstaller'.
+  InstallDir  The host tools folder to install into. Defaults to '$env:USERPROFILE\.zephyr-workbench'.
   Tools       The list of tools to install
 
 Examples:
@@ -32,8 +32,11 @@ if ($args.Count -gt 0 -and ($args[0] -eq "-h" -or $args[0] -eq "--help" -or $arg
     exit
 }
 
-# Check if an install directory argument is provided
-$InstallDirectory = Join-Path -Path $D -ChildPath ".zinstaller"
+# The host tools folder: -D, else the default one
+if ([string]::IsNullOrWhiteSpace($D)) {
+    $D = $BaseDirectory
+}
+$InstallDirectory = $D
 $TemporaryDirectory = "$InstallDirectory\tmp"
 $YamlFilePath = "$ScriptDirectory\debug-tools.yml"
 $DownloadDirectory = "$TemporaryDirectory\downloads"
@@ -349,10 +352,10 @@ $YqExecutable = "yq.exe"
 
 # Ensure InstallDirectory and ToolsDirectory are valid
 if (-not $D -or [string]::IsNullOrWhiteSpace($D)) {
-    $D = $env:USERPROFILE
+    $D = $BaseDirectory
 }
 if (-not $InstallDirectory -or [string]::IsNullOrWhiteSpace($InstallDirectory)) {
-    $InstallDirectory = Join-Path -Path $D -ChildPath ".zinstaller"
+    $InstallDirectory = $D
 }
 if (-not $ToolsDirectory -or [string]::IsNullOrWhiteSpace($ToolsDirectory)) {
     $ToolsDirectory = Join-Path -Path $InstallDirectory -ChildPath "tools"

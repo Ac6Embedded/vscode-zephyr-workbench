@@ -108,7 +108,7 @@ describe('host tools status', () => {
     let saved: string | undefined;
     let root: string;
     const extensionUri = vscode.Uri.file(REPO);
-    const internal = () => path.join(root, '.zinstaller');
+    const internal = () => path.join(root, '.zephyr-workbench');
 
     beforeEach(() => {
       saved = process.env.VSCODE_PORTABLE;

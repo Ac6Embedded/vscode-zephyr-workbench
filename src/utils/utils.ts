@@ -64,24 +64,47 @@ export function normalizePath(pathToNormalize: string) {
   return newpath;
 }
 
-export function getInternalDirVSCodePath(): string {
-  if (!isPortableMode()) {
-    return path.join('${userHome}', '.zinstaller');
-  } else {
-    return path.join('${env:VSCODE_PORTABLE}', '.zinstaller');
+// Folder of the host tools, in the home folder or in $VSCODE_PORTABLE. It also
+// holds the MCP and Devicetree Manager data: never delete the folder itself.
+const HOST_TOOLS_DIRNAME = '.zephyr-workbench';
+// Folder of the host tools installed before they moved to .zephyr-workbench,
+// still used until the user reinstalls them.
+// TODO: remove this fallback a few months after the stable release with the move.
+const OLD_HOST_TOOLS_DIRNAME = '.zinstaller';
+// Written by the installer once every step of an install passed.
+const HOST_TOOLS_STAMP_FILENAME = 'zinstaller_version';
+
+/**
+ * Name of the host tools folder in use: .zephyr-workbench once an install
+ * finished there, else .zinstaller when an older version installed the host
+ * tools there, else .zephyr-workbench. The stamp is the test, not the folder:
+ * .zephyr-workbench exists for every user of MCP or the Devicetree Manager.
+ */
+function getHostToolsDirName(): string {
+  const base = getInstallDirRealPath();
+  if (!fs.existsSync(path.join(base, HOST_TOOLS_DIRNAME, HOST_TOOLS_STAMP_FILENAME))
+    && fs.existsSync(path.join(base, OLD_HOST_TOOLS_DIRNAME))) {
+    return OLD_HOST_TOOLS_DIRNAME;
   }
+  return HOST_TOOLS_DIRNAME;
 }
 
 export function getInternalDirPath(): string {
   if (!isPortableMode()) {
-    return path.join(os.homedir(), '.zinstaller');
+    return path.join(os.homedir(), getHostToolsDirName());
   } else {
-    return path.join(getEnvVarFormat(getShell(), 'VSCODE_PORTABLE'), '.zinstaller');
+    return path.join(getEnvVarFormat(getShell(), 'VSCODE_PORTABLE'), getHostToolsDirName());
   }
 }
 
+/** The host tools folder in use. */
 export function getInternalDirRealPath(): string {
-  return path.join(getInstallDirRealPath(), '.zinstaller');
+  return path.join(getInstallDirRealPath(), getHostToolsDirName());
+}
+
+/** Where Install and Reinstall Host Tools put a full install: always .zephyr-workbench. */
+export function getHostToolsInstallDirRealPath(): string {
+  return path.join(getInstallDirRealPath(), HOST_TOOLS_DIRNAME);
 }
 
 export function getInternalToolsDirRealPath(): string {

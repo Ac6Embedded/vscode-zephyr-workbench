@@ -1,7 +1,7 @@
 #!/bin/bash
 # NOTE: this script must stay compatible with the stock macOS bash 3.2:
 # no associative arrays, no mapfile/readarray, no ${var,,} expansions.
-BASE_DIR="$HOME/.zinstaller"
+BASE_DIR="$HOME/.zephyr-workbench"
 SELECTED_OS="darwin"
 
 # Download mirror used when a primary download fails or its checksum
@@ -108,8 +108,8 @@ OPTIONS:
                             disables the mirror fallback.
 
 ARGUMENTS:
-  installDir                The directory where the packages should be installed.
-                            Default is \$HOME/.zinstaller.
+  installDir                The host tools folder to install into.
+                            Default is \$HOME/.zephyr-workbench.
 
 DESCRIPTION:
   This script installs host dependencies for Zephyr project on your system.
@@ -190,10 +190,10 @@ while [[ "$#" -gt 0 ]]; do
       if [[ -z "$INSTALL_DIR" ]]; then
         if [[ "$1" = /* ]]; then
             # $1 is already an absolute path
-            INSTALL_DIR="$1/.zinstaller"
+            INSTALL_DIR="$1"
         else
             # $1 is a relative path, convert it to an absolute path
-            INSTALL_DIR="$(pwd)/$1/.zinstaller"
+            INSTALL_DIR="$(pwd)/$1"
         fi
       else
         echo "Unknown option or multiple installDir values: $1"
@@ -1027,7 +1027,7 @@ write_env_yaml() {
     tmp_yaml="$ENV_YAML_PATH.tmp"
     {
         echo "# env.yml"
-        echo "# ZInstaller Workspace Environment Manifest"
+        echo "# Zephyr Workbench Host Tools Environment Manifest"
         echo "# Defines workspace tools and Python environment metadata for Zephyr Workbench"
         echo ""
         echo "global:"

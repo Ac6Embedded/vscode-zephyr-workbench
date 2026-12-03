@@ -5,7 +5,7 @@ import * as vscode from "vscode";
 import yaml from 'yaml';
 import { ZEPHYR_WORKBENCH_PATH_TO_ENV_SCRIPT_SETTING_KEY } from "../constants";
 import { buildEnvSourcedShellCommand, captureCommand, getConfiguredWorkbenchPath, getShellExe } from "./execUtils";
-import { fileExists, getInstallDirRealPath, getInternalDirRealPath } from "./utils";
+import { fileExists, getInternalDirRealPath } from "./utils";
 import { getAdvancedRowParts, getHostToolsParts, HostToolsPartDef } from "./hostToolsPartsRegistry";
 import { DEVELOPER_TOOLS_MISSING_ENV, pythonCandidatesWithoutStubs } from "./macDeveloperTools";
 
@@ -262,11 +262,7 @@ export interface HostToolsOnlyCheckInvocation {
   platform: 'win32' | 'darwin' | 'linux';
   /** The per-OS installer script shipped with the extension. */
   scriptPath: string;
-  /**
-   * The folder the installer is given. The script appends `.zinstaller`
-   * itself, so this is the parent of the internal dir, as Verify Host Tools
-   * has always passed.
-   */
+  /** The host tools folder in use, which the installer checks. */
   installDir: string;
 }
 
@@ -279,7 +275,7 @@ export function getHostToolsOnlyCheckInvocation(
   platform: NodeJS.Platform = process.platform,
 ): HostToolsOnlyCheckInvocation {
   const scriptsDir = vscode.Uri.joinPath(extensionUri, 'scripts', 'hosttools');
-  const installDir = getInstallDirRealPath();
+  const installDir = getInternalDirRealPath();
   if (platform === 'win32') {
     return { platform, scriptPath: vscode.Uri.joinPath(scriptsDir, 'install.ps1').fsPath, installDir };
   }

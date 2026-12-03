@@ -12,7 +12,7 @@ import { buildEnvSourcedShellTask, buildShellTask, execShellCommand, execShellCo
 import { quoteIfNeeded } from "./shellQuoting";
 import { detectGuiSudoAvailability } from "./environmentUtils";
 import { syncAutoDetectEnv } from "./debugTools/autoDetectSyncUtils";
-import { fileExists, findDefaultEnvScriptPath, getEnvScriptFilename, getInstallDirRealPath, getInternalDirRealPath, getInternalZephyrSdkInstallation, getWestWorkspace } from "./utils";
+import { fileExists, findDefaultEnvScriptPath, getEnvScriptFilename, getHostToolsInstallDirRealPath, getInternalDirRealPath, getInternalZephyrSdkInstallation, getWestWorkspace } from "./utils";
 import { getRunner } from "./debugTools/debugUtils";
 import { getZephyrTerminal } from "./zephyr/zephyrTerminalUtils";
 import { allowPowershellScriptsForCurrentUser, ensurePowershellExecutionPolicy, quotePathForPwshCommand } from "./powershellUtils";
@@ -47,10 +47,11 @@ export function getZinstallerVersionStampPath(): string {
   return path.join(getInternalDirRealPath(), 'zinstaller_version');
 }
 
-export function removeHostTools() {
-  const tmpPath = path.join(getInternalDirRealPath(), 'tmp');
-  const hostToolsPath = path.join(getInternalDirRealPath(), 'tools');
-  const venvPath = path.join(getInternalDirRealPath(), '.venv');
+export function removeHostTools(hostToolsDir: string = getInternalDirRealPath()) {
+  const tmpPath = path.join(hostToolsDir, 'tmp');
+  const hostToolsPath = path.join(hostToolsDir, 'tools');
+  const venvPath = path.join(hostToolsDir, '.venv');
+  const stampPath = path.join(hostToolsDir, 'zinstaller_version');
 
   type Failed = { path: string; error: unknown };
   const failed: Failed[] = [];
@@ -73,12 +74,11 @@ export function removeHostTools() {
   // install, so a failed reinstall must not keep advertising the old install
   // as complete (the stamp gates the "already installed" short-circuit).
   try {
-    const stampPath = getZinstallerVersionStampPath();
     if (fs.existsSync(stampPath)) {
       fs.unlinkSync(stampPath);
     }
   } catch (error) {
-    failed.push({ path: getZinstallerVersionStampPath(), error });
+    failed.push({ path: stampPath, error });
   }
 
   if (failed.length > 0) {
@@ -265,7 +265,8 @@ async function installHostToolsWithOutcome(
 
   let result: HostToolsInstallResult = { ran: false };
   if (force) {
-    removeHostTools();
+    // A reinstall goes to .zephyr-workbench: an older .zinstaller is left as it is.
+    removeHostTools(getHostToolsInstallDirRealPath());
     progress.report({ message: "Reinstalling host tools into user directory" });
     result = await installHostTools(context, listToolchains, undefined, pythonOpts, token);
   } else if (selection.length > 0) {
@@ -735,8 +736,9 @@ export async function installHostTools(context: vscode.ExtensionContext, listToo
     let destDir: string = "";
     let shell: string = "";
 
-    destDir = getInstallDirRealPath();
     const selected = sanitizeSelectedHostTools(selectTools);
+    // A full install goes to .zephyr-workbench; repairing some parts works on the folder in use.
+    destDir = selected.length > 0 ? getInternalDirRealPath() : getHostToolsInstallDirRealPath();
     switch(process.platform) {
       case 'linux': {
         installScript = 'install.sh';
@@ -863,7 +865,7 @@ export async function installVenv(context: vscode.ExtensionContext, requirements
     let destDir: string = "";
     let shell: string = "";
 
-    destDir = getInstallDirRealPath();
+    destDir = getInternalDirRealPath();
     switch(process.platform) {
       case 'linux': {
         installScript = 'install.sh';
@@ -945,7 +947,7 @@ export function buildDebugToolsInstallCommand(
   options: { platform?: NodeJS.Platform; destDir?: string; quoting?: DebugToolsCommandQuoting } = {},
 ): { command: string; shell: string } | undefined {
   const platform = options.platform ?? process.platform;
-  const destDir = options.destDir ?? getInstallDirRealPath();
+  const destDir = options.destDir ?? getInternalDirRealPath();
   const argv = options.quoting === 'argv';
   const posixPath = (value: string) => (argv ? quoteIfNeeded(value) : value);
   let installCmd: string;
@@ -1566,7 +1568,7 @@ async function createLocalManagedVenv(
       installScript = 'install.sh';
       const scriptPath = vscode.Uri.joinPath(installDirUri, installScript).fsPath;
       installCmd = `bash ${scriptPath}`;
-      installArgs = ` --create-venv --venv-path "${venvDir}"${zephyrDepsFlagPosix} ${getInstallDirRealPath()}`;
+      installArgs = ` --create-venv --venv-path "${venvDir}"${zephyrDepsFlagPosix} ${getInternalDirRealPath()}`;
       shell = 'bash';
       break;
     }
@@ -1588,7 +1590,7 @@ async function createLocalManagedVenv(
       installScript = 'install.ps1';
       const scriptPath = vscode.Uri.joinPath(installDirUri, installScript).fsPath;
       installCmd = `powershell -File "${scriptPath}"`;
-      installArgs = ` -CreateVenv -VenvPath "${venvDir}"${zephyrDepsFlagWin} "${getInstallDirRealPath()}"`;
+      installArgs = ` -CreateVenv -VenvPath "${venvDir}"${zephyrDepsFlagWin} "${getInternalDirRealPath()}"`;
       shell = 'powershell.exe';
       break;
     }
@@ -1596,7 +1598,7 @@ async function createLocalManagedVenv(
       installScript = 'install-mac.sh';
       const scriptPath = vscode.Uri.joinPath(installDirUri, installScript).fsPath;
       installCmd = `bash ${scriptPath}`;
-      installArgs = ` --create-venv --venv-path "${venvDir}"${zephyrDepsFlagPosix} ${getInstallDirRealPath()}`;
+      installArgs = ` --create-venv --venv-path "${venvDir}"${zephyrDepsFlagPosix} ${getInternalDirRealPath()}`;
       shell = 'bash';
       break;
     }

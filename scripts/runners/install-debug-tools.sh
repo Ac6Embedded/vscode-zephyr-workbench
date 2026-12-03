@@ -1,5 +1,5 @@
 #!/bin/bash
-BASE_DIR="$HOME/.zinstaller"
+BASE_DIR="$HOME/.zephyr-workbench"
 SELECTED_OS="linux"
 
 SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
@@ -58,7 +58,7 @@ while [[ "$#" -gt 0 ]]; do
         echo "Error: -D option requires an argument."
         usage
       fi
-      INSTALL_DIR="$2/.zinstaller"
+      INSTALL_DIR="$2"
       shift 2 
       ;;
     *)

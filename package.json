@@ -149,7 +149,7 @@
         "zephyr-workbench.pathToEnvScript": {
             "type": "string",
             "examples": [
-              "${userHome}/.zinstaller/env.sh"
+              "${userHome}/.zephyr-workbench/env.sh"
             ],
             "markdownDescription": "Set the path to the environment script to configure the Zephyr environment. ",
             "scope": "machine"

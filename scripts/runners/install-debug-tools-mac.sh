@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-BASE_DIR="$HOME/.zinstaller"
+BASE_DIR="$HOME/.zephyr-workbench"
 SELECTED_OS="darwin"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
@@ -43,7 +43,7 @@ while [[ "$#" -gt 0 ]]; do
         -h | --help) usage; exit 0 ;;
         -D)
             [[ "$#" -lt 2 ]] && { pr_error "-D requires a path"; usage; exit 1; }
-            INSTALL_DIR="$2/.zinstaller"
+            INSTALL_DIR="$2"
             shift 2
             ;;
         *)
