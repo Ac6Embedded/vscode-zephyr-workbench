@@ -218,7 +218,7 @@ export class ZephyrWestServerDebugConfigurationProvider implements vscode.DebugC
         },
         (_progress, progressToken) => waitForWestDebugServerReady(proc, {
           port: portNumber,
-          startedPattern: runner?.serverStartedPattern,
+          startedPatterns: runner?.serverStartedPatterns,
           timeoutMs: typeof config.serverReadyTimeout === 'number' ? config.serverReadyTimeout : DEFAULT_SERVER_READY_TIMEOUT_MS,
           cancellationTokens: [token, progressToken],
         }),

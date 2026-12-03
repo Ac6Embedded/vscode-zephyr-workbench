@@ -25,11 +25,31 @@ export class WestRunner {
   binDirPath: string = "";
   types?: RunnerType[];
   serverPath?: string;
-  serverStartedPattern?: string;
+  /**
+   * Server output marking it ready. One text, or a list when the server's wording
+   * changed between versions (pyOCD: "started" before 0.40, "listening" since).
+   * Read it through serverStartedPatterns or serverStartedRegex.
+   */
+  serverStartedPattern?: string | string[];
   serverAddress?: string;
   serverPort?: string;
   args: { [key: string]: string } = {};
   userArgs: string = "";
+
+  /** serverStartedPattern as a list of texts, empty when the runner has none. */
+  get serverStartedPatterns(): string[] {
+    const patterns = this.serverStartedPattern;
+    return (Array.isArray(patterns) ? patterns : [patterns]).filter((pattern): pattern is string => !!pattern);
+  }
+
+  /**
+   * serverStartedPattern for cppdbg's `serverStarted`, which takes one pattern: a list becomes
+   * alternatives, a single text is passed on as it is, empty or not.
+   */
+  get serverStartedRegex(): string | undefined {
+    const patterns = this.serverStartedPattern;
+    return Array.isArray(patterns) ? patterns.filter(Boolean).join('|') : patterns;
+  }
 
   private getSettingKey(key: string): string {
     return `debug.${this.name}.${key}`;

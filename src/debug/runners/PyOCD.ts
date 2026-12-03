@@ -5,7 +5,8 @@ export class PyOCD extends WestRunner {
   name = 'pyocd';
   label = 'pyOCD';
   types = [ RunnerType.FLASH, RunnerType.DEBUG ];
-  serverStartedPattern = 'GDB server started on port';
+  // pyOCD 0.40 changed "GDB server started on port" to "GDB server listening on port".
+  serverStartedPattern = ['GDB server started on port', 'GDB server listening on port'];
 
   get executable(): string | undefined{
     const exec = super.executable;

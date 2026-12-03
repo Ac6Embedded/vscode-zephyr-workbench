@@ -214,8 +214,8 @@ export function probeTcpPortBusy(port: number, host = '127.0.0.1'): Promise<bool
 
 export interface ServerReadyOptions {
   port: number;
-  /** Runner banner line marking readiness (WestRunner.serverStartedPattern). */
-  startedPattern?: string;
+  /** Runner banner lines marking readiness, any one of them (WestRunner.serverStartedPatterns). */
+  startedPatterns?: string[];
   timeoutMs: number;
   cancellationTokens?: (vscode.CancellationToken | undefined)[];
 }
@@ -232,7 +232,7 @@ export function waitForWestDebugServerReady(
   proc: ManagedServerProcess,
   options: ServerReadyOptions,
 ): Promise<void> {
-  const { port, startedPattern, timeoutMs } = options;
+  const { port, startedPatterns = [], timeoutMs } = options;
   const tokens = (options.cancellationTokens ?? []).filter(
     (token): token is vscode.CancellationToken => !!token,
   );
@@ -256,13 +256,14 @@ export function waitForWestDebugServerReady(
       error ? reject(error) : resolve();
     };
 
-    if (startedPattern && proc.outputTail().includes(startedPattern)) {
+    const isStarted = (text: string) => startedPatterns.some(pattern => text.includes(pattern));
+    if (isStarted(proc.outputTail())) {
       finish();
       return;
     }
-    if (startedPattern) {
+    if (startedPatterns.length > 0) {
       disposables.push(proc.onOutputLine(line => {
-        if (line.includes(startedPattern)) {
+        if (isStarted(line)) {
           finish();
         }
       }));
@@ -271,7 +272,7 @@ export function waitForWestDebugServerReady(
     // The bind probe momentarily holds the port, so it can race the server's
     // own bind. When a startup banner is known, treat the probe as a late
     // fallback only; without a banner start probing right away.
-    const probeStartDelayMs = startedPattern ? Math.min(3000, timeoutMs / 2) : 500;
+    const probeStartDelayMs = startedPatterns.length > 0 ? Math.min(3000, timeoutMs / 2) : 500;
     let probeTimer: NodeJS.Timeout | undefined;
     const probeStartTimer = setTimeout(() => {
       probeTimer = setInterval(() => {
