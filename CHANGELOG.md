@@ -9,6 +9,7 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 ### Host Tools
 - New host tools installs go to the `.zephyr-workbench` folder of the home folder (`$VSCODE_PORTABLE/.zephyr-workbench` in portable mode), next to the MCP and Devicetree Manager data. Host tools that an earlier version installed in `.zinstaller` keep being used until they are reinstalled: Reinstall host tools installs them in `.zephyr-workbench` and leaves `.zinstaller` as it is.
 - Once the host tools are reinstalled, `.zinstaller` is no longer used and can be deleted by hand. Before deleting it, recreate the dedicated venvs of west workspaces on Windows (they run on its Python), and do a pristine build of older build folders.
+- The Host Tools Manager shows the folder in use, and its Source column calls the bundled tools "Workbench" instead of "Zinstaller".
 
 ## [4.3.8]
 

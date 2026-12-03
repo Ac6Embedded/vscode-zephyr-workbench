@@ -506,15 +506,15 @@ export class AdvancedHostToolsPanel {
       portableLabel = portablePythonTarget
         ? `Portable AppImage (Python ${portablePythonTarget}, downloaded automatically, no sudo)`
         : 'Portable AppImage (downloaded automatically, no sudo)';
-      leadText = 'Install or repair individual parts of the Zephyr host tools. Unchecked parts are skipped. The System packages row installs distribution packages with sudo; skip it and no password is asked. Downloads (CMake, Ninja, the portable Python) go to the .zinstaller directory without sudo, and the environment files are always refreshed. If a download fails or its checksum mismatches, it is automatically retried from the Ac6 mirror.';
+      leadText = 'Install or repair individual parts of the Zephyr host tools. Unchecked parts are skipped. The System packages row installs distribution packages with sudo; skip it and no password is asked. Downloads (CMake, Ninja, the portable Python) go to the host tools folder without sudo, and the environment files are always refreshed. If a download fails or its checksum mismatches, it is automatically retried from the Ac6 mirror.';
       confirmText += ' Your sudo password will be requested.';
     } else if (process.platform === 'darwin') {
       portableLabel = 'Homebrew (python@3.13 formula, installed with brew)';
       leadText = 'Install or repair individual parts of the Zephyr host tools. Everything installs through Homebrew; unchecked parts are skipped. Python and the global virtual environment are always installed, and the environment files are always refreshed.';
     } else {
       portableLabel = portablePythonTarget
-        ? `Zinstaller (portable Python ${portablePythonTarget}, downloaded automatically)`
-        : 'Zinstaller (portable Python, downloaded automatically)';
+        ? `Portable Python ${portablePythonTarget} (downloaded automatically)`
+        : 'Portable Python (downloaded automatically)';
       leadText = 'Install or repair individual parts of the Zephyr host tools. Unchecked tools are skipped. Python and the global virtual environment are always installed; the base tools (yq, 7-Zip) are fetched automatically when a download is needed, and the environment files are always refreshed. Downloads use PowerShell by default; an installed wget is preferred when available. If a download fails or its checksum mismatches, it is automatically retried from the Ac6 mirror.';
       pythonPathPlaceholder = 'Path to python.exe or its folder';
     }

@@ -1174,7 +1174,7 @@ function installRustupHandler(): void {
   const installButton = getEl<Button>("installRustupButton");
   installButton.setAttribute("disabled", "");
   installButton.textContent = "Installing rustup...";
-  getEl("rustupStatusLine").textContent = "Installing rustup into .zinstaller/tools/rustup/ ...";
+  getEl("rustupStatusLine").textContent = "Installing rustup into the host tools folder ...";
 
   vscode.postMessage({ command: "installRustup" });
 }

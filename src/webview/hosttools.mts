@@ -6,7 +6,7 @@ const webviewApi = acquireVsCodeApi();
 
 window.addEventListener("load", main);
 
-// --- In-view confirmation for switching a tool's source (Zinstaller / System) ---
+// --- In-view confirmation for switching a tool's source (Workbench / System) ---
 // Pending change awaiting confirmation; null when the dialog is closed.
 let pendingToolSource: { tool: string; mode: string; prevMode: string } | null = null;
 
@@ -248,7 +248,7 @@ function main() {
     });
   });
 
-  // Tool source (Zinstaller / System): show an in-view confirmation before persisting.
+  // Tool source (Workbench / System): show an in-view confirmation before persisting.
   // On confirm we post 'request-set-tool-source'; the backend echoes back the
   // authoritative do_not_use via 'tool-source-updated', which re-applies the radio.
   document.addEventListener('change', (ev) => {
@@ -261,7 +261,7 @@ function main() {
     const cell = document.getElementById(`source-${tool}`) as HTMLElement | null;
     const currentMode = cell?.dataset.currentMode ?? 'zinstaller';
     if (mode === currentMode) return; // no actual change
-    const label = mode === 'system' ? 'System' : 'Zinstaller';
+    const label = mode === 'system' ? 'System' : 'Workbench';
     showToolSourceConfirm(
       tool,
       mode,

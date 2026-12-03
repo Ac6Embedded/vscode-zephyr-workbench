@@ -358,7 +358,7 @@ export class ImportZephyrSDKPanel {
     <div id="rustupSection" style="display:none">
       <div class="grid-group-div">
         <fieldset class="no-border">
-          <label>rustup is installed self-contained in .zinstaller/tools/rustup/ (your PATH is not modified):</label>
+          <label>rustup is installed self-contained in tools/rustup/ of the host tools folder (your PATH is not modified):</label>
           <p id="rustupStatusLine">Checking rustup installation...</p>
           <p id="rustupUpdateLine" style="display:none;color:var(--vscode-editorWarning-foreground);"></p>
           <p id="rustupLocationLine"></p>

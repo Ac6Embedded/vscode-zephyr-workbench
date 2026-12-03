@@ -5,7 +5,7 @@ import { fetchHostToolsCheckedVersions } from "../utils/hostToolsStatusUtils";
 import { ZINSTALLER_MINIMUM_VERSION, ZEPHYR_DOCS_BASE_URL } from "../constants";
 import { setExtraPath as setEnvExtraPath, removeExtraPath as removeEnvExtraPath } from "../utils/env/envYamlUtils";
 import { createWritableEnvYamlDocument, loadEnvYamlState, writeEnvYamlDocument } from "../utils/env/envYamlFileUtils";
-import { checkPathSpace } from "../utils/utils";
+import { checkPathSpace, getInternalDirRealPath } from "../utils/utils";
 import { readInstalledZinstallerVersion, versionAtLeast } from "../utils/env/zinstallerVersionUtils";
 
 export class HostToolsPanel {
@@ -191,7 +191,7 @@ export class HostToolsPanel {
         <td id="source-${toolId}" class="tool-source-cell" data-current-mode="${useZinstaller ? 'zinstaller' : 'system'}">
           <label class="set-default-radio">
             <input type="radio" class="set-default-radio-input tool-source-radio" name="source-${toolId}" data-tool="${toolId}" data-mode="zinstaller" ${zinstallerChecked}>
-            <span>Zinstaller</span>
+            <span>Workbench</span>
           </label>
           <label class="set-default-radio">
             <input type="radio" class="set-default-radio-input tool-source-radio" name="source-${toolId}" data-tool="${toolId}" data-mode="system" ${systemChecked}>
@@ -277,7 +277,7 @@ export class HostToolsPanel {
     const toolsHTML = await this.getToolsHTML();
     const extraToolsHTML = await this.getExtraPathTools();
 
-    // Read installed Zinstaller version from file and compare with minimum
+    // Read the installed host tools version from file and compare with minimum
     const installedVersion = this.getInstalledZinstallerVersion();
     const minVersion = ZINSTALLER_MINIMUM_VERSION;
     const status = (installedVersion && versionAtLeast(installedVersion, minVersion))
@@ -299,13 +299,16 @@ export class HostToolsPanel {
           <h1>Host Tools Manager</h1>
           <a class="help-link" href="${ZEPHYR_DOCS_BASE_URL}/host-tools-manager">Read Docs</a>
           <div class="summary">
-            <div class="summary-title"><strong>Zinstaller</strong></div>
+            <div class="summary-title"><strong>Host tools</strong></div>
             <div>
               <strong>Installed:</strong> ${installedVersion || 'Unknown'}
               &nbsp;|&nbsp;
               <strong>Minimum Required:</strong> ${minVersion}
               &nbsp;|&nbsp;
               <strong>Status:</strong> <span class="codicon ${status.icon} ${status.cls}"></span> ${status.text}
+            </div>
+            <div>
+              <strong>Folder:</strong> ${getInternalDirRealPath()}
             </div>
             <div class="summary-actions">
               <div class="actions-title"><strong>Actions</strong></div>
