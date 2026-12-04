@@ -1,6 +1,7 @@
 import { strict as assert } from 'assert';
 
 import { waitForWestDebugServerReady, type ManagedServerProcess } from '../../debug/backends/serverProcess';
+import { JLink } from '../../debug/runners/JLink';
 import { Openocd } from '../../debug/runners/Openocd';
 import { PyOCD } from '../../debug/runners/PyOCD';
 import { STM32CubeProgrammer } from '../../debug/runners/STM32CubeProgrammer';
@@ -78,5 +79,52 @@ describe('waitForWestDebugServerReady with a list of patterns', () => {
     await ready;
     await assert.rejects(wait(fakeProcess(LISTENING_SINCE_0_40), []), /Timed out/);
     await assert.rejects(wait(fakeProcess(LISTENING_SINCE_0_40)), /Timed out/);
+  });
+});
+
+describe('JLink server started pattern', () => {
+  // What JLinkGDBServerCL V9.54 prints without -silent. With no probe or target it ends after the banner or the failure.
+  const BANNER = '-----GDB Server start settings-----';
+  const FAILURES = ['Connecting to J-Link failed. Connected correctly?', 'Could not connect to J-Link.', 'Could not connect to target.', 'ERROR: Could not connect to target.'];
+  const CONNECTED = 'Connected to target';
+
+  it('is not satisfied by the settings banner, the progress lines or the failure lines', () => {
+    const jlink = new JLink();
+    for (const line of [BANNER, 'Connecting to J-Link...', 'Listening on TCP/IP port 3333', 'Connecting to target...', ...FAILURES]) {
+      assert.ok(!jlink.serverStartedPatterns.some(pattern => line.includes(pattern)), line);
+      assert.ok(!new RegExp(jlink.serverStartedRegex!).test(line), line);
+    }
+  });
+
+  it('is satisfied once the server has reached the target', () => {
+    const jlink = new JLink();
+    assert.deepEqual(jlink.serverStartedPatterns, [CONNECTED]);
+    assert.ok(new RegExp(jlink.serverStartedRegex!).test(CONNECTED));
+  });
+});
+
+describe('JLink debug server messages', () => {
+  const FLAG = '--tool-opt=-nosilent';
+
+  it('asks for the server messages in the debug args, not in the flash args', () => {
+    const jlink = new JLink();
+    assert.ok(jlink.getWestDebugArgs('build/primary').split(' ').includes(FLAG));
+    assert.ok(!jlink.getWestFlashArgs('build/primary').includes('-nosilent'));
+  });
+
+  it('strips the flag on read, so it never reaches userArgs or doubles on save', () => {
+    const first = new JLink();
+    const saved = first.getWestDebugArgs('build/primary');
+    const second = new JLink();
+    second.loadArgs(saved);
+    assert.equal(second.userArgs, '');
+    assert.equal(second.getWestDebugArgs('build/primary'), saved);
+  });
+
+  it('keeps a flag of the user next to it', () => {
+    const jlink = new JLink();
+    jlink.loadArgs(`${jlink.getWestDebugArgs('build/primary')} --tool-opt=-nogui`);
+    assert.equal(jlink.userArgs, '--tool-opt=-nogui');
+    assert.equal(jlink.getWestDebugArgs('build/primary').split(FLAG).length, 2, 'the flag appears once');
   });
 });

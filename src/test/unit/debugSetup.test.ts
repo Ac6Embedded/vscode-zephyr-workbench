@@ -168,7 +168,7 @@ describe('debug setup: the Debug Manager Apply without its panel', () => {
       }), hooks());
       assert.ok(result.ok);
       assert.equal(result.plan.entry.debugServerArgs,
-        'debugserver --build-dir "${workspaceFolder}/build/primary" --runner jlink --gdb-port 2331 --gdbserver "/opt/SEGGER JLink/JLinkGDBServerCL" --tool-opt="-speed 4000"');
+        'debugserver --build-dir "${workspaceFolder}/build/primary" --runner jlink --gdb-port 2331 --gdbserver "/opt/SEGGER JLink/JLinkGDBServerCL" --tool-opt=-nosilent --tool-opt="-speed 4000"');
       assert.deepEqual(
         { runner: debugEntryFields(result.plan.entry).runner, path: debugEntryFields(result.plan.entry).runner_path, args: debugEntryFields(result.plan.entry).runner_args },
         { runner: 'jlink', path: '/opt/SEGGER JLink/JLinkGDBServerCL', args: '--tool-opt="-speed 4000"' },
@@ -242,7 +242,7 @@ describe('debug setup: the Debug Manager Apply without its panel', () => {
         program: PROGRAM,
         svdPath: '',
         miDebuggerPath: f.gdb,
-        debugServerArgs: 'debugserver --build-dir "${workspaceFolder}/build/primary" --runner jlink --gdb-port 2331',
+        debugServerArgs: 'debugserver --build-dir "${workspaceFolder}/build/primary" --runner jlink --gdb-port 2331 --tool-opt=-nosilent',
         gdbTarget: 'localhost:2331',
         gdbMode: 'program',
       });
