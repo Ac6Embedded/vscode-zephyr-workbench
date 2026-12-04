@@ -6,7 +6,9 @@ export class JLink extends WestRunner {
   name = 'jlink';
   label = 'J-Link';
   types = [ RunnerType.FLASH, RunnerType.DEBUG ];
-  serverStartedPattern = 'GDB Server start settings';
+  // Printed once the server is connected to the target and waits for GDB. The settings banner
+  // before it comes first even when the connection then fails and the server exits.
+  serverStartedPattern = 'Waiting for GDB connection...';
 
   get executable(): string | undefined {
     const exec = super.executable;

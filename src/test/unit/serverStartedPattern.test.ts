@@ -1,6 +1,7 @@
 import { strict as assert } from 'assert';
 
 import { waitForWestDebugServerReady, type ManagedServerProcess } from '../../debug/backends/serverProcess';
+import { JLink } from '../../debug/runners/JLink';
 import { Openocd } from '../../debug/runners/Openocd';
 import { PyOCD } from '../../debug/runners/PyOCD';
 import { STM32CubeProgrammer } from '../../debug/runners/STM32CubeProgrammer';
@@ -78,5 +79,26 @@ describe('waitForWestDebugServerReady with a list of patterns', () => {
     await ready;
     await assert.rejects(wait(fakeProcess(LISTENING_SINCE_0_40), []), /Timed out/);
     await assert.rejects(wait(fakeProcess(LISTENING_SINCE_0_40)), /Timed out/);
+  });
+});
+
+describe('JLink server started pattern', () => {
+  // What JLinkGDBServerCL V9.54 prints with no probe attached: the banner, then it exits.
+  const BANNER = '-----GDB Server start settings-----';
+  const NO_PROBE = 'Could not connect to J-Link.';
+  const WAITING = 'Waiting for GDB connection...';
+
+  it('is not satisfied by the settings banner or the failure lines', () => {
+    const jlink = new JLink();
+    for (const line of [BANNER, 'Connecting to J-Link...', NO_PROBE, 'Connected to target']) {
+      assert.ok(!jlink.serverStartedPatterns.some(pattern => line.includes(pattern)), line);
+      assert.ok(!new RegExp(jlink.serverStartedRegex!).test(line), line);
+    }
+  });
+
+  it('is satisfied once the server waits for GDB', () => {
+    const jlink = new JLink();
+    assert.deepEqual(jlink.serverStartedPatterns, [WAITING]);
+    assert.ok(new RegExp(jlink.serverStartedRegex!).test(WAITING));
   });
 });
