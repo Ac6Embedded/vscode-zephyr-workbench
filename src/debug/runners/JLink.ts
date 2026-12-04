@@ -6,9 +6,11 @@ export class JLink extends WestRunner {
   name = 'jlink';
   label = 'J-Link';
   types = [ RunnerType.FLASH, RunnerType.DEBUG ];
-  // Printed once the server is connected to the target and waits for GDB. The settings banner
-  // before it comes first even when the connection then fails and the server exits.
-  serverStartedPattern = 'Waiting for GDB connection...';
+  // Printed once the server has reached the target; the port has been listening since before. Not the
+  // 'Waiting for GDB connection...' that follows it: that one has no line end until GDB connects, so a
+  // reader that works by lines (cppdbg's serverStarted) never sees it before the connection it waits for.
+  // The settings banner before both comes first even when the connection fails and the server exits.
+  serverStartedPattern = 'Connected to target';
 
   /**
    * West starts the J-Link server with `-silent`, which hides every line after the settings

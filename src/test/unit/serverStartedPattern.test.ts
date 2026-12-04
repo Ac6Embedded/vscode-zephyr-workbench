@@ -83,23 +83,23 @@ describe('waitForWestDebugServerReady with a list of patterns', () => {
 });
 
 describe('JLink server started pattern', () => {
-  // What JLinkGDBServerCL V9.54 prints with no probe attached: the banner, then it exits.
+  // What JLinkGDBServerCL V9.54 prints without -silent. With no probe or target it ends after the banner or the failure.
   const BANNER = '-----GDB Server start settings-----';
-  const NO_PROBE = 'Could not connect to J-Link.';
-  const WAITING = 'Waiting for GDB connection...';
+  const FAILURES = ['Connecting to J-Link failed. Connected correctly?', 'Could not connect to J-Link.', 'Could not connect to target.', 'ERROR: Could not connect to target.'];
+  const CONNECTED = 'Connected to target';
 
-  it('is not satisfied by the settings banner or the failure lines', () => {
+  it('is not satisfied by the settings banner, the progress lines or the failure lines', () => {
     const jlink = new JLink();
-    for (const line of [BANNER, 'Connecting to J-Link...', NO_PROBE, 'Connected to target']) {
+    for (const line of [BANNER, 'Connecting to J-Link...', 'Listening on TCP/IP port 3333', 'Connecting to target...', ...FAILURES]) {
       assert.ok(!jlink.serverStartedPatterns.some(pattern => line.includes(pattern)), line);
       assert.ok(!new RegExp(jlink.serverStartedRegex!).test(line), line);
     }
   });
 
-  it('is satisfied once the server waits for GDB', () => {
+  it('is satisfied once the server has reached the target', () => {
     const jlink = new JLink();
-    assert.deepEqual(jlink.serverStartedPatterns, [WAITING]);
-    assert.ok(new RegExp(jlink.serverStartedRegex!).test(WAITING));
+    assert.deepEqual(jlink.serverStartedPatterns, [CONNECTED]);
+    assert.ok(new RegExp(jlink.serverStartedRegex!).test(CONNECTED));
   });
 });
 
