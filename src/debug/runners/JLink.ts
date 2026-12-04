@@ -10,6 +10,13 @@ export class JLink extends WestRunner {
   // before it comes first even when the connection then fails and the server exits.
   serverStartedPattern = 'Waiting for GDB connection...';
 
+  /**
+   * West starts the J-Link server with `-silent`, which hides every line after the settings
+   * banner, the one above included. A later `-nosilent` brings them back. One token, since
+   * argparse would take `--tool-opt -nosilent` for another option.
+   */
+  private static readonly DEBUG_SERVER_FLAGS = ['--tool-opt=-nosilent'];
+
   get executable(): string | undefined {
     const exec = super.executable;
     if(!exec) {
@@ -37,6 +44,15 @@ export class JLink extends WestRunner {
    */
   protected getServerPathFlags(): string[] {
     return [`--${this.name}`, '--gdbserver'];
+  }
+
+  /** Adds the server's messages, which the started pattern needs. Not for `west flash`. */
+  protected override getDebugAutoArgs(relativeBuildDir: string): string {
+    return [super.getDebugAutoArgs(relativeBuildDir), ...JLink.DEBUG_SERVER_FLAGS].join(' ');
+  }
+
+  protected getExtraAutoFlags(): string[] {
+    return JLink.DEBUG_SERVER_FLAGS;
   }
 
   get autoArgs(): string {

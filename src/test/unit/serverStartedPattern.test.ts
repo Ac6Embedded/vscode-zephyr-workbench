@@ -102,3 +102,29 @@ describe('JLink server started pattern', () => {
     assert.ok(new RegExp(jlink.serverStartedRegex!).test(WAITING));
   });
 });
+
+describe('JLink debug server messages', () => {
+  const FLAG = '--tool-opt=-nosilent';
+
+  it('asks for the server messages in the debug args, not in the flash args', () => {
+    const jlink = new JLink();
+    assert.ok(jlink.getWestDebugArgs('build/primary').split(' ').includes(FLAG));
+    assert.ok(!jlink.getWestFlashArgs('build/primary').includes('-nosilent'));
+  });
+
+  it('strips the flag on read, so it never reaches userArgs or doubles on save', () => {
+    const first = new JLink();
+    const saved = first.getWestDebugArgs('build/primary');
+    const second = new JLink();
+    second.loadArgs(saved);
+    assert.equal(second.userArgs, '');
+    assert.equal(second.getWestDebugArgs('build/primary'), saved);
+  });
+
+  it('keeps a flag of the user next to it', () => {
+    const jlink = new JLink();
+    jlink.loadArgs(`${jlink.getWestDebugArgs('build/primary')} --tool-opt=-nogui`);
+    assert.equal(jlink.userArgs, '--tool-opt=-nogui');
+    assert.equal(jlink.getWestDebugArgs('build/primary').split(FLAG).length, 2, 'the flag appears once');
+  });
+});
