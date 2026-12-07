@@ -182,7 +182,7 @@ describe('configure_debug', () => {
       assert.equal(result.entry.miDebuggerPath, h.f.gdb);
       assert.equal(result.fields.gdb_port, 3333);
       assert.equal(result.fields.mode, 'program');
-      assert.match(result.entry.debugServerArgs, /--runner jlink --gdb-port 3333$/);
+      assert.match(result.entry.debugServerArgs, /--runner jlink --gdb-port 3333 --tool-opt=-nosilent$/);
       assert.deepEqual(result.warnings, []);
       assert.equal(result.confirmation, undefined);
       assert.match(result.next, /debug_app with action "start" and name "Zephyr Workbench Debug \[primary\]"/);

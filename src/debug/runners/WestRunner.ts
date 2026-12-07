@@ -78,6 +78,7 @@ export class WestRunner {
    *   - `getGdbPortFlag()`      — which flag carries the port (default `--gdb-port`)
    *   - `getExtraAutoTokens()`  — extra flag/value pairs the runner emits in
    *                                `autoArgs` (e.g. OpenOCD's two `--config` files)
+   *   - `getExtraAutoFlags()`   — extra single-token flags (e.g. J-Link's `--tool-opt=-nosilent`)
    */
   loadArgs(args: string | undefined) {
     if (!args) {
@@ -88,6 +89,7 @@ export class WestRunner {
     const serverPathFlags = new Set(this.getServerPathFlags());
     const gdbPortFlag = this.getGdbPortFlag();
     const extraTokens = this.getExtraAutoTokens();
+    const extraFlags = new Set(this.getExtraAutoFlags());
     const remaining: string[] = [];
 
     let i = 0;
@@ -129,6 +131,12 @@ export class WestRunner {
         continue;
       }
 
+      // Runner-declared single-token flags (e.g. J-Link's `--tool-opt=-nosilent`).
+      if (extraFlags.has(WestRunner.unquote(tok))) {
+        i++;
+        continue;
+      }
+
       // Anything else is treated as a user-provided argument.
       remaining.push(tok);
       i++;
@@ -157,6 +165,14 @@ export class WestRunner {
    * `userArgs` and accumulate on every save/open round-trip.
    */
   protected getExtraAutoTokens(): AutoTokenPair[] {
+    return [];
+  }
+
+  /**
+   * Single-token flags (`--flag=value`) that this runner appends in its debug args,
+   * stripped on read like `getExtraAutoTokens` so they do not leak into `userArgs`.
+   */
+  protected getExtraAutoFlags(): string[] {
     return [];
   }
 

@@ -6,7 +6,18 @@ export class JLink extends WestRunner {
   name = 'jlink';
   label = 'J-Link';
   types = [ RunnerType.FLASH, RunnerType.DEBUG ];
-  serverStartedPattern = 'GDB Server start settings';
+  // Printed once the server has reached the target; the port has been listening since before. Not the
+  // 'Waiting for GDB connection...' that follows it: that one has no line end until GDB connects, so a
+  // reader that works by lines (cppdbg's serverStarted) never sees it before the connection it waits for.
+  // The settings banner before both comes first even when the connection fails and the server exits.
+  serverStartedPattern = 'Connected to target';
+
+  /**
+   * West starts the J-Link server with `-silent`, which hides every line after the settings
+   * banner, the one above included. A later `-nosilent` brings them back. One token, since
+   * argparse would take `--tool-opt -nosilent` for another option.
+   */
+  private static readonly DEBUG_SERVER_FLAGS = ['--tool-opt=-nosilent'];
 
   get executable(): string | undefined {
     const exec = super.executable;
@@ -35,6 +46,15 @@ export class JLink extends WestRunner {
    */
   protected getServerPathFlags(): string[] {
     return [`--${this.name}`, '--gdbserver'];
+  }
+
+  /** Adds the server's messages, which the started pattern needs. Not for `west flash`. */
+  protected override getDebugAutoArgs(relativeBuildDir: string): string {
+    return [super.getDebugAutoArgs(relativeBuildDir), ...JLink.DEBUG_SERVER_FLAGS].join(' ');
+  }
+
+  protected getExtraAutoFlags(): string[] {
+    return JLink.DEBUG_SERVER_FLAGS;
   }
 
   get autoArgs(): string {
