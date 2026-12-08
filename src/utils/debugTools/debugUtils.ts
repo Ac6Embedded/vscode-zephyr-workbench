@@ -32,6 +32,7 @@ import { mergeOpenocdBuildFlag } from './debugToolSelectionUtils';
 import { cleanupEmptyWorkspaceSettings } from '../vscodeWorkspaceCleanup';
 import { ZW_DEBUG_TYPE, getDefaultGdbPort } from '../../debug/backends/types';
 import { getDebugServerOutputChannel } from '../../debug/backends/serverProcess';
+import { deriveToolchainFromGdbPath } from '../../debug/backends/cortexCommon';
 
 const LEGACY_ZEPHYR_WORKBENCH_DEBUG_APP_ROOT_KEY = 'zephyrWorkbenchAppRoot';
 const ZEPHYR_SDK_CONFIG_VARIABLE = '${config:zephyr-workbench.sdk}';
@@ -390,6 +391,30 @@ function getMiDebuggerPath(
   return (project.zephyrSdkPath && !project.isGlobalSdk)
     ? normalizeSdkRelativeDetectedPath(strippedGeneratedPath, project.zephyrSdkPath)
     : strippedGeneratedPath;
+}
+
+/**
+ * The one rule for choosing the debugger of an entry, shared by Apply and the session start:
+ * the one the build names, else `fallback` (the toolchain's or the SDK's). With `requireExisting`
+ * a candidate that is not on disk is skipped, and `undefined` means there is none; a path that
+ * still holds a `${...}` variable is taken as it is, VS Code resolves it later.
+ */
+function chooseMiDebuggerPath(
+  project: ZephyrApplication,
+  generatedGdbPath: string | undefined,
+  fallback: () => string | undefined,
+  requireExisting = false,
+): string | undefined {
+  if (generatedGdbPath && (!requireExisting || fileExists(generatedGdbPath))) {
+    const generated = getMiDebuggerPath(project, generatedGdbPath, '');
+    if (generated) {
+      return generated;
+    }
+  }
+  const fallbackPath = fallback();
+  return !requireExisting || (fallbackPath && (fallbackPath.includes('${') || fileExists(fallbackPath)))
+    ? fallbackPath
+    : undefined;
 }
 
 function resolveBoardFromRunnersYaml(runnersYaml: ParsedRunnersYaml | undefined, boardIdentifier?: string): ZephyrBoard | undefined {
@@ -973,23 +998,25 @@ function getWorkspaceApplicationMiDebuggerPath(
   artifacts?: LaunchConfigurationArtifacts,
   domain?: string,
 ): string | undefined {
-  const generatedGdbPath = getGeneratedGdbPath(project, buildConfig, artifacts, domain);
-  if (generatedGdbPath) {
-    return getMiDebuggerPath(project, generatedGdbPath, '');
-  }
+  return chooseMiDebuggerPath(
+    project,
+    getGeneratedGdbPath(project, buildConfig, artifacts, domain),
+    () => {
+      // No debugger in the build: resolve the `${config:...}` path the entry holds.
+      const currentPath = typeof config.miDebuggerPath === 'string'
+        ? config.miDebuggerPath
+        : '';
+      const sdkRootPath = project.isGlobalSdk
+        ? resolveEffectiveSdkInstallation(project)?.rootUri.fsPath
+        : project.zephyrSdkPath;
+      if (!currentPath.includes(ZEPHYR_SDK_CONFIG_VARIABLE) || !sdkRootPath) {
+        return undefined;
+      }
 
-  const currentPath = typeof config.miDebuggerPath === 'string'
-    ? config.miDebuggerPath
-    : '';
-  const sdkRootPath = project.isGlobalSdk
-    ? resolveEffectiveSdkInstallation(project)?.rootUri.fsPath
-    : project.zephyrSdkPath;
-  if (!currentPath.includes(ZEPHYR_SDK_CONFIG_VARIABLE) || !sdkRootPath) {
-    return undefined;
-  }
-
-  const resolvedPath = resolveSdkConfigVariablePath(currentPath, sdkRootPath);
-  return fileExists(resolvedPath) ? resolvedPath : '';
+      const resolvedPath = resolveSdkConfigVariablePath(currentPath, sdkRootPath);
+      return fileExists(resolvedPath) ? resolvedPath : '';
+    },
+  );
 }
 
 function getDebugProgramPath(project: ZephyrApplication, buildConfig: ZephyrBuildConfig, domain?: string): string {
@@ -1109,6 +1136,7 @@ export function syncLaunchConfigurationProjectPaths(
         '${workspaceFolder}/' + paths.workspaceRelativeBuildDir,
       ), paths.workspaceRelativeBuildDir);
     }
+    refreshStaleDebuggerPath(config, project, buildConfig, artifacts, domain);
     return;
   }
 
@@ -1134,8 +1162,8 @@ export function syncLaunchConfigurationProjectPaths(
     if (typeof miDebuggerPath === 'string') {
       config.miDebuggerPath = miDebuggerPath;
     }
-  } else if (isStaleDebuggerPath(currentMiDebuggerPath)) {
-    refreshStaleMiDebuggerPath(config, currentMiDebuggerPath, project, buildConfig, artifacts, domain);
+  } else {
+    refreshStaleDebuggerPath(config, project, buildConfig, artifacts, domain);
   }
 }
 
@@ -1145,63 +1173,77 @@ function isStaleDebuggerPath(debuggerPath: string): boolean {
   return unquoted.length > 0 && !unquoted.includes('${') && !fileExists(unquoted);
 }
 
+/** The key that holds the debugger in an entry: native Cortex-Debug names it `gdbPath`, the others `miDebuggerPath`. */
+function getDebuggerPathKey(config: any): 'gdbPath' | 'miDebuggerPath' {
+  return config.type === 'cortex-debug' ? 'gdbPath' : 'miDebuggerPath';
+}
+
 /**
  * The debugger of this build that exists: the one the build names (runners.yaml, else
  * CMakeCache.txt), then the one of the application's SDK. The build files are only as
  * recent as the last build, so after an SDK move they can still name the old debugger.
  */
-function findExistingMiDebuggerPath(
+function findExistingDebuggerPath(
   project: ZephyrApplication,
   buildConfig: ZephyrBuildConfig,
   artifacts?: LaunchConfigurationArtifacts,
   domain?: string,
 ): string | undefined {
-  const generatedGdbPath = getGeneratedGdbPath(project, buildConfig, artifacts, domain);
-  if (generatedGdbPath && fileExists(generatedGdbPath)) {
-    return getMiDebuggerPath(project, generatedGdbPath, '');
-  }
-
-  const targetBoard = artifacts?.targetBoard ?? resolveGeneratedArtifactsFromBuildDir(
-    buildConfig.getBuildDir(project),
-    domain ?? path.basename(project.appRootPath),
-    buildConfig.boardIdentifier,
-  ).targetBoard;
-  const armGnuToolchainInstallation = project.toolchainVariant === 'gnuarmemb'
-    ? findArmGnuToolchainInstallation(project.selectedArmGnuToolchainInstallation?.toolchainPath ?? '')
-    : undefined;
-  const sdkDebuggerPath = getFallbackMiDebuggerPath(
+  return chooseMiDebuggerPath(
     project,
-    resolveEffectiveSdkInstallation(project),
-    armGnuToolchainInstallation,
-    targetBoard?.arch || buildConfig.getKConfigValue(project, 'ARCH', domain) || '',
-    buildConfig.getKConfigValue(project, 'SOC_TOOLCHAIN_NAME', domain),
+    getGeneratedGdbPath(project, buildConfig, artifacts, domain),
+    () => {
+      const targetBoard = artifacts?.targetBoard ?? resolveGeneratedArtifactsFromBuildDir(
+        buildConfig.getBuildDir(project),
+        domain ?? path.basename(project.appRootPath),
+        buildConfig.boardIdentifier,
+      ).targetBoard;
+      const armGnuToolchainInstallation = project.toolchainVariant === 'gnuarmemb'
+        ? findArmGnuToolchainInstallation(project.selectedArmGnuToolchainInstallation?.toolchainPath ?? '')
+        : undefined;
+      return getFallbackMiDebuggerPath(
+        project,
+        resolveEffectiveSdkInstallation(project),
+        armGnuToolchainInstallation,
+        targetBoard?.arch || buildConfig.getKConfigValue(project, 'ARCH', domain) || '',
+        buildConfig.getKConfigValue(project, 'SOC_TOOLCHAIN_NAME', domain),
+      );
+    },
+    true,
   );
-  return sdkDebuggerPath && (sdkDebuggerPath.includes('${') || fileExists(sdkDebuggerPath))
-    ? sdkDebuggerPath
-    : undefined;
 }
 
 /**
- * Replace the `miDebuggerPath` of a launch entry whose debugger is gone (the SDK moved, or the
- * entry came from another machine) by one that exists. When there is none, the entry is left
- * as it is, and the Debug Server output says what to do. launch.json is not rewritten: like
- * the other generated paths, the new one only applies to the session that starts.
+ * Replace the debugger of a launch entry whose debugger is gone (the SDK moved, or the entry
+ * came from another machine) by one that exists. A native Cortex-Debug entry also stores
+ * `armToolchainPath` and `toolchainPrefix`, derived from the GDB path when it is applied, so
+ * they follow the new path. When there is no debugger left, the entry is left as it is, and
+ * the Debug Server output says what to do. launch.json is not rewritten: like the other
+ * generated paths, the new one only applies to the session that starts.
  */
-function refreshStaleMiDebuggerPath(
+function refreshStaleDebuggerPath(
   config: any,
-  staleMiDebuggerPath: string,
   project: ZephyrApplication,
   buildConfig: ZephyrBuildConfig,
   artifacts?: LaunchConfigurationArtifacts,
   domain?: string,
 ): void {
-  const miDebuggerPath = findExistingMiDebuggerPath(project, buildConfig, artifacts, domain);
-  if (miDebuggerPath) {
-    config.miDebuggerPath = miDebuggerPath;
-    getDebugServerOutputChannel().appendLine(`[session] the debugger '${staleMiDebuggerPath}' does not exist: using '${miDebuggerPath}'`);
+  const key = getDebuggerPathKey(config);
+  const staleDebuggerPath = typeof config[key] === 'string' ? config[key] : '';
+  if (!isStaleDebuggerPath(staleDebuggerPath)) {
+    return;
+  }
+
+  const debuggerPath = findExistingDebuggerPath(project, buildConfig, artifacts, domain);
+  if (debuggerPath) {
+    config[key] = debuggerPath;
+    if (key === 'gdbPath') {
+      Object.assign(config, deriveToolchainFromGdbPath(debuggerPath));
+    }
+    getDebugServerOutputChannel().appendLine(`[session] the debugger '${staleDebuggerPath}' does not exist: using '${debuggerPath}'`);
   } else {
     getDebugServerOutputChannel().appendLine(
-      `[session] the debugger '${staleMiDebuggerPath}' does not exist, and neither the build nor the SDK names one that does. `
+      `[session] the debugger '${staleDebuggerPath}' does not exist, and neither the build nor the SDK names one that does. `
       + 'Build the application again, or apply the configuration again in the Debug Manager.');
   }
 }
@@ -1466,7 +1508,7 @@ export async function createLaunchConfiguration(
     }
   };
 
-  launchJson.miDebuggerPath = getMiDebuggerPath(project, generatedGdbPath, fallbackMiDebuggerPath);
+  launchJson.miDebuggerPath = chooseMiDebuggerPath(project, generatedGdbPath, () => fallbackMiDebuggerPath) ?? '';
 
   return launchJson;
 }

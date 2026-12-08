@@ -2,7 +2,8 @@
 // (Ac6Embedded/vscode-zephyr-workbench#222). When that debugger is gone, because the SDK
 // moved or the entry came from another machine, starting the session refreshes the path from
 // the build, else from the application's SDK; a path that exists, or a variable VS Code
-// resolves, is left alone, and launch.json itself is never rewritten.
+// resolves, is left alone, and launch.json itself is never rewritten. The three entry types
+// (cppdbg, zephyr-workbench, native cortex-debug) follow the same rule.
 
 import { strict as assert } from 'assert';
 import * as path from 'path';
@@ -22,6 +23,22 @@ function entry(miDebuggerPath: string): Record<string, unknown> {
     type: 'cppdbg',
     miDebuggerPath,
     debugServerArgs: 'debugserver --build-dir "${workspaceFolder}/build/primary" --runner jlink',
+  };
+}
+
+// The entries of the other two backends. Native Cortex-Debug names the debugger `gdbPath`, and
+// stores the toolchain folder and prefix that Apply derived from it.
+function westEntry(miDebuggerPath: string): Record<string, unknown> {
+  return { ...entry(miDebuggerPath), type: 'zephyr-workbench' };
+}
+
+function nativeEntry(gdbPath: string): Record<string, unknown> {
+  return {
+    name: NAME,
+    type: 'cortex-debug',
+    gdbPath,
+    armToolchainPath: path.dirname(gdbPath),
+    toolchainPrefix: 'arm-zephyr-eabi',
   };
 }
 
@@ -89,11 +106,11 @@ describe('stale miDebuggerPath', () => {
 
   it('takes the debugger of the SDK when the build still names the old one, as after an SDK move', () => {
     fixture = makeDebugFixture();
-    useSdk(fixture);
+    const gdb = useSdk(fixture);
     fs.rmSync(fixture.gdb);
     const config = entry(GONE);
     syncLaunchConfigurationProjectPaths(config, fixture.app(), 'primary');
-    assert.equal(config.miDebuggerPath, '${config:zephyr-workbench.sdk}/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-gdb');
+    assert.equal(config.miDebuggerPath, path.join('${config:zephyr-workbench.sdk}', 'gnu', 'arm-zephyr-eabi', 'bin', path.basename(gdb)));
   });
 
   it('is left as it is, and the output says what to do, when neither the build nor the SDK names a debugger that exists', () => {
@@ -110,5 +127,66 @@ describe('stale miDebuggerPath', () => {
     const config = entry(GONE);
     syncLaunchConfigurationProjectPaths(config, fixture.app(), 'primary');
     assert.equal(config.miDebuggerPath, GONE);
+  });
+
+  describe('in a zephyr-workbench entry', () => {
+    it('is refreshed from the build', () => {
+      fixture = makeDebugFixture();
+      const config = westEntry(GONE);
+      syncLaunchConfigurationProjectPaths(config, fixture.app(), 'primary');
+      assert.equal(path.normalize(config.miDebuggerPath as string), path.normalize(fixture.gdb));
+      assert.equal(config.gdbPath, undefined);
+    });
+
+    it('is kept when the debugger exists', () => {
+      fixture = makeDebugFixture();
+      const mine = writeFile(path.join(tempDir('zw-gdb-'), 'my-gdb'));
+      const config = westEntry(mine);
+      syncLaunchConfigurationProjectPaths(config, fixture.app(), 'primary');
+      assert.equal(config.miDebuggerPath, mine);
+    });
+  });
+
+  describe('in a native cortex-debug entry', () => {
+    it('is refreshed from the build, with the toolchain folder and prefix that go with it', () => {
+      fixture = makeDebugFixture();
+      const config = nativeEntry(GONE);
+      syncLaunchConfigurationProjectPaths(config, fixture.app(), 'primary');
+      assert.equal(path.normalize(config.gdbPath as string), path.normalize(fixture.gdb));
+      assert.equal(path.normalize(config.armToolchainPath as string), path.normalize(path.dirname(fixture.gdb)));
+      assert.equal(config.toolchainPrefix, 'arm-zephyr-eabi');
+      assert.equal(config.miDebuggerPath, undefined);
+    });
+
+    it('takes the debugger of the SDK when the build still names the old one', () => {
+      fixture = makeDebugFixture();
+      const gdb = useSdk(fixture);
+      fs.rmSync(fixture.gdb);
+      const config = nativeEntry(GONE);
+      syncLaunchConfigurationProjectPaths(config, fixture.app(), 'primary');
+      const expected = path.join('${config:zephyr-workbench.sdk}', 'gnu', 'arm-zephyr-eabi', 'bin', path.basename(gdb));
+      assert.equal(config.gdbPath, expected);
+      assert.equal(config.armToolchainPath, path.dirname(expected));
+    });
+
+    it('is kept, with its toolchain, when the debugger exists', () => {
+      fixture = makeDebugFixture();
+      const mine = writeFile(path.join(tempDir('zw-gdb-'), 'arm-none-eabi-gdb'));
+      const config = nativeEntry(mine);
+      config.toolchainPrefix = 'arm-none-eabi';
+      syncLaunchConfigurationProjectPaths(config, fixture.app(), 'primary');
+      assert.equal(config.gdbPath, mine);
+      assert.equal(config.toolchainPrefix, 'arm-none-eabi');
+    });
+
+    it('is left as it is, and the output says what to do, when no debugger exists', () => {
+      fixture = makeDebugFixture();
+      fs.rmSync(fixture.gdb);
+      const config = nativeEntry(GONE);
+      syncLaunchConfigurationProjectPaths(config, fixture.app(), 'primary');
+      assert.equal(config.gdbPath, GONE);
+      assert.equal(config.armToolchainPath, path.dirname(GONE));
+      assert.ok(lines.some(line => line.includes('Build the application again')), lines.join('\n'));
+    });
   });
 });
