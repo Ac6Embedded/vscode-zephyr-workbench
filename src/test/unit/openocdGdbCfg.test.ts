@@ -5,6 +5,11 @@
 // workspace rather than the app. It is passed as `--cmd-pre-init "source {...}"`,
 // not as a `--config` file: west's OpenOCD runner fails on a --config file when
 // the board has no `support` folder.
+//
+// Every released version up to 4.3.8 wrote `--config openocd.cfg --config <gdb.cfg>`
+// (Ac6Embedded/vscode-zephyr-workbench#234). That pair is brought to the current form,
+// both when the Debug Manager reads an entry and when a session starts. A
+// `--config openocd.cfg` anywhere else is the user's and is kept.
 
 import { strict as assert } from 'assert';
 import * as fs from 'fs';
@@ -112,7 +117,8 @@ describe('OpenOCD gdb.cfg', () => {
       openocdArgs(app),
       `debugserver --runner openocd --config openocd.cfg --config ${LEGACY_GDB_CFG}`,
       `debugserver --runner openocd --config openocd.cfg --config ${path.join(app.appRootPath, 'build', 'primary', '.debug', 'gdb.cfg')}`,
-      `debugserver --runner openocd --config openocd.cfg --cmd-pre-init "source {${LEGACY_GDB_CFG}}"`,
+      `debugserver --runner openocd --config openocd.cfg --config "${LEGACY_GDB_CFG}"`,
+      `debugserver --runner openocd --cmd-pre-init "source {${LEGACY_GDB_CFG}}"`,
     ]) {
       const runner = new Openocd();
       runner.loadArgs(`${stored} --config board-extra.cfg`);
@@ -150,9 +156,9 @@ describe('OpenOCD gdb.cfg', () => {
       };
       syncLaunchConfigurationProjectPaths(config, app, 'primary');
 
-      // The older --config form is written again as the --cmd-pre-init one.
+      // The older pair is written again as the --cmd-pre-init form, without openocd.cfg.
       assert.ok(config.debugServerArgs.endsWith(
-        '--config openocd.cfg --cmd-pre-init "source {${workspaceFolder}/zephyr/samples/hello_world/build/primary/.debug/gdb.cfg}" '
+        '--runner openocd --cmd-pre-init "source {${workspaceFolder}/zephyr/samples/hello_world/build/primary/.debug/gdb.cfg}" '
         + '--config board-extra.cfg',
       ), config.debugServerArgs);
       assert.equal(gdbCfgArg(config.debugServerArgs, ws), `${argValue(config.debugServerArgs, '--build-dir', ws)}/.debug/gdb.cfg`);
@@ -176,5 +182,63 @@ describe('OpenOCD gdb.cfg', () => {
     const again = config.debugServerArgs;
     syncLaunchConfigurationProjectPaths(config, app, 'primary');
     assert.equal(config.debugServerArgs, again, 'writing it again changes nothing');
+  });
+
+  describe('a --config openocd.cfg', () => {
+    const CURRENT_GDB_CFG = '--cmd-pre-init "source {${workspaceFolder}/zephyr/samples/hello_world/build/primary/.debug/gdb.cfg}"';
+
+    function entry(debugServerArgs: string): { name: string; type: string; miDebuggerPath: string; debugServerArgs: string } {
+      return {
+        name: 'Zephyr Workbench Debug: zephyr/samples/hello_world [primary]',
+        type: 'zephyr-workbench',
+        miDebuggerPath: '/usr/bin/gdb',
+        debugServerArgs,
+      };
+    }
+
+    it('is dropped at session start when an older version wrote it, the gdb.cfg path quoted as in 4.3.8', () => {
+      const { app } = workspaceApplication();
+      const config = entry('debugserver --build-dir "${workspaceFolder}/zephyr/samples/hello_world/build/primary" --runner openocd '
+        + `--gdb-port 3333 --config openocd.cfg --config "${LEGACY_GDB_CFG}"`);
+      syncLaunchConfigurationProjectPaths(config, app, 'primary');
+      assert.ok(config.debugServerArgs.endsWith(`--gdb-port 3333 ${CURRENT_GDB_CFG}`), config.debugServerArgs);
+      assert.ok(!config.debugServerArgs.includes('openocd.cfg'), config.debugServerArgs);
+    });
+
+    it('typed by the user is kept by the Debug Manager, to extend the board config', () => {
+      const { app } = workspaceApplication();
+      const runner = new Openocd();
+      runner.loadArgs(`${openocdArgs(app)} --config openocd.cfg --config board-extra.cfg`);
+      assert.equal(runner.userArgs, '--config openocd.cfg --config board-extra.cfg');
+    });
+
+    it('typed by the user is kept at session start', () => {
+      const { app } = workspaceApplication();
+      const config = entry(`${openocdArgs(app).trim()} --config openocd.cfg --config board-extra.cfg`);
+      syncLaunchConfigurationProjectPaths(config, app, 'primary');
+      assert.ok(config.debugServerArgs.endsWith(`${CURRENT_GDB_CFG} --config openocd.cfg --config board-extra.cfg`), config.debugServerArgs);
+    });
+
+    it('typed by the user before an older gdb.cfg path is kept, only the path is brought up to date', () => {
+      const { app } = workspaceApplication();
+      const config = entry('debugserver --build-dir "${workspaceFolder}/zephyr/samples/hello_world/build/primary" --runner openocd '
+        + `--cmd-pre-init "source {${LEGACY_GDB_CFG}}" --config openocd.cfg`);
+      syncLaunchConfigurationProjectPaths(config, app, 'primary');
+      assert.ok(config.debugServerArgs.endsWith(`${CURRENT_GDB_CFG} --config openocd.cfg`), config.debugServerArgs);
+    });
+
+    it('is left alone for another runner', () => {
+      const { app } = workspaceApplication();
+      const config = entry('debugserver --build-dir "${workspaceFolder}/zephyr/samples/hello_world/build/primary" --runner jlink '
+        + `--config openocd.cfg --config "${LEGACY_GDB_CFG}"`);
+      const before = config.debugServerArgs;
+      syncLaunchConfigurationProjectPaths(config, app, 'primary');
+      assert.equal(config.debugServerArgs, before);
+    });
+  });
+
+  it('returns args with nothing to bring up to date exactly as they are', () => {
+    const args = 'debugserver   --runner openocd  --config board-extra.cfg';
+    assert.equal(new Openocd().refreshStoredArgs(args, 'build/primary'), args);
   });
 });

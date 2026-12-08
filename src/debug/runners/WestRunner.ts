@@ -73,11 +73,15 @@ export class WestRunner {
    * `userArgs`, so a user can hand-edit `launch.json` (add custom flags, reorder
    * things) and the Debug Manager will round-trip those edits without losing them.
    *
-   * Subclasses customize the parser via three small hooks:
+   * Args written by an older version are first brought to the current form
+   * (`refreshStoredArgs`), so only the current generated tokens need recognizing.
+   *
+   * Subclasses customize the parser via these small hooks:
+   *   - `refreshStoredArgs()`   — turns args written by an older version into the current form
    *   - `getServerPathFlags()`  — which flag(s) carry the executable path
    *   - `getGdbPortFlag()`      — which flag carries the port (default `--gdb-port`)
    *   - `getExtraAutoTokens()`  — extra flag/value pairs the runner emits in
-   *                                `autoArgs` (e.g. OpenOCD's two `--config` files)
+   *                                its args (e.g. OpenOCD's gdb.cfg `--cmd-pre-init`)
    *   - `getExtraAutoFlags()`   — extra single-token flags (e.g. J-Link's `--tool-opt=-nosilent`)
    */
   loadArgs(args: string | undefined) {
@@ -85,7 +89,7 @@ export class WestRunner {
       return;
     }
 
-    const tokens = WestRunner.tokenizeArgs(args);
+    const tokens = WestRunner.tokenizeArgs(this.refreshStoredArgs(args));
     const serverPathFlags = new Set(this.getServerPathFlags());
     const gdbPortFlag = this.getGdbPortFlag();
     const extraTokens = this.getExtraAutoTokens();
@@ -143,6 +147,17 @@ export class WestRunner {
     }
 
     this.userArgs = remaining.join(' ');
+  }
+
+  /**
+   * Bring `debugServerArgs` stored in launch.json to the form this version writes: args
+   * written by an older version, and, with `relativeBuildDir`, generated paths that point at
+   * another build folder. Both the Debug Manager (through `loadArgs`) and the session start
+   * use it, so they agree on which tokens are generated and which are the user's. A token
+   * that cannot be told apart from a user's must be left alone. Default: unchanged.
+   */
+  refreshStoredArgs(args: string, _relativeBuildDir?: string): string {
+    return args;
   }
 
   /**

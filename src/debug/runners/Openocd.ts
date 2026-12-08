@@ -21,8 +21,8 @@ export class Openocd extends WestRunner {
    */
   static readonly GDB_CFG_PATTERN = /(?:^|[\\/])\.debug[\\/]gdb\.cfg$/;
 
-  /** Matches the `--cmd-pre-init` value that sources the generated gdb.cfg: `source {<path>}`. */
-  static readonly GDB_CFG_SOURCE_PATTERN = /^source\s+\{(?:.*[\\/])?\.debug[\\/]gdb\.cfg\}$/;
+  /** Matches the `--cmd-pre-init` value that sources the generated gdb.cfg: `source {<path>}`, the path in group 1. */
+  static readonly GDB_CFG_SOURCE_PATTERN = /^source\s+\{((?:.*[\\/])?\.debug[\\/]gdb\.cfg)\}$/;
 
   /**
    * Returns the executable name based on the current platform.
@@ -39,21 +39,68 @@ export class Openocd extends WestRunner {
   }
 
   /**
-   * Tell the base parser about the lines we add (or used to add), so they are
-   * stripped on read instead of being mistaken for user-provided args. The
-   * gdb.cfg ones are matched by pattern, as its folder depends on the build.
-   *
-   * `openocd.cfg` is no longer emitted: it overrode the board's own config from
-   * runners.yaml (board_runner_args). The `--config` forms stay listed so
-   * launch.json files written by older versions are cleaned up instead of
-   * keeping them as user args.
+   * Tell the base parser about the gdb.cfg line we add, so it is stripped on
+   * read instead of being mistaken for a user argument. It is matched by
+   * pattern, as its folder depends on the build. The forms older versions
+   * wrote are turned into this one first, by `refreshStoredArgs`.
    */
   protected getExtraAutoTokens() {
     return [
-      { flag: '--config', value: 'openocd.cfg' },
-      { flag: '--config', value: Openocd.GDB_CFG_PATTERN },
       { flag: '--cmd-pre-init', value: Openocd.GDB_CFG_SOURCE_PATTERN },
     ];
+  }
+
+  /**
+   * Bring OpenOCD args written by an older version to the current form:
+   *   - every released version up to 4.3.8 wrote `--config openocd.cfg --config <gdb.cfg>`,
+   *     side by side. That `--config openocd.cfg` is dropped: it replaced the board's own
+   *     config from runners.yaml, and fails on boards that have no support/openocd.cfg.
+   *     A `--config openocd.cfg` anywhere else was typed by the user and is kept: it is how
+   *     a user keeps the board's support/openocd.cfg next to a config of their own;
+   *   - a gdb.cfg passed with `--config` is passed with `--cmd-pre-init`, which works for
+   *     boards without a support folder;
+   *   - with `relativeBuildDir`, the gdb.cfg is the one of that build folder: entries written
+   *     before it moved under the build configuration point at another one.
+   * Args with nothing to change are returned as they are.
+   */
+  override refreshStoredArgs(args: string, relativeBuildDir?: string): string {
+    const tokens = WestRunner.tokenizeArgs(args);
+    const refreshed: string[] = [];
+    for (let i = 0; i < tokens.length; i++) {
+      if (Openocd.isLegacyConfigPair(tokens, i)) {
+        i++;
+        continue;
+      }
+      const gdbCfgPath = Openocd.readGdbCfgPath(tokens[i], tokens[i + 1]);
+      if (gdbCfgPath !== undefined) {
+        refreshed.push(Openocd.sourceGdbCfgArg(relativeBuildDir ? Openocd.getGdbCfgLaunchPath(relativeBuildDir) : gdbCfgPath));
+        i++;
+        continue;
+      }
+      refreshed.push(tokens[i]);
+    }
+    const result = refreshed.join(' ');
+    return result === tokens.join(' ') ? args : result;
+  }
+
+  /** The `--config openocd.cfg` older versions wrote, right before their `--config <gdb.cfg>`. */
+  private static isLegacyConfigPair(tokens: string[], i: number): boolean {
+    return tokens[i] === '--config'
+      && WestRunner.unquote(tokens[i + 1] ?? '') === 'openocd.cfg'
+      && tokens[i + 2] === '--config'
+      && Openocd.GDB_CFG_PATTERN.test(WestRunner.unquote(tokens[i + 3] ?? ''));
+  }
+
+  /** The path of the generated gdb.cfg when `flag value` passes it, in the current or an older form. */
+  private static readGdbCfgPath(flag: string, value: string | undefined): string | undefined {
+    if (value === undefined) {
+      return undefined;
+    }
+    const unquoted = WestRunner.unquote(value);
+    if (flag === '--config') {
+      return Openocd.GDB_CFG_PATTERN.test(unquoted) ? unquoted : undefined;
+    }
+    return flag === '--cmd-pre-init' ? Openocd.GDB_CFG_SOURCE_PATTERN.exec(unquoted)?.[1] : undefined;
   }
 
   /**
@@ -73,7 +120,11 @@ export class Openocd extends WestRunner {
    * must not hold unbalanced braces.
    */
   static getGdbCfgArg(relativeBuildDir: string): string {
-    return `--cmd-pre-init "source {${Openocd.getGdbCfgLaunchPath(relativeBuildDir)}}"`;
+    return Openocd.sourceGdbCfgArg(Openocd.getGdbCfgLaunchPath(relativeBuildDir));
+  }
+
+  private static sourceGdbCfgArg(gdbCfgPath: string): string {
+    return `--cmd-pre-init "source {${gdbCfgPath}}"`;
   }
 
   /**
