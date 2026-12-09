@@ -15,6 +15,9 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 - With the OpenOCD runner, the debug server no longer gets `--config openocd.cfg`. That argument replaced the board's own OpenOCD config: boards that set `--config` in their runners.yaml stopped on "Can't find openocd.cfg", and west could not start for boards without a `support` folder. The gdb.cfg that stops OpenOCD when the debugger detaches is now passed with `--cmd-pre-init`. Launch configurations written by an earlier version are brought to this form when a debug session starts, without applying them again.
 - A `--config` added to the OpenOCD arguments in the Debug Manager now replaces the board's config instead of being added to it, as with plain `west debugserver`. To keep the board's `support/openocd.cfg` and add a file of your own, also add `--config openocd.cfg`, or load your file with `--cmd-pre-init "source {<file>}"`.
 
+### pyOCD Manager
+- Update index and Search now say "The CMSIS-Pack index could not be downloaded. Check your network or proxy, then try again." when the index download fails. Before, pyOCD ended without an error: Update index looked successful and the search showed "No matching device found". Update index also reports a failed download when an index downloaded before is still there, and says that this older index is kept.
+
 ## [4.3.8]
 
 ### pyOCD Manager
