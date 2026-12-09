@@ -15,8 +15,9 @@ import {
 } from '../execUtils';
 import { prependRustBinPath } from '../../models/ToolchainInstallations';
 import { tryGetZephyrSdkInstallation } from '../utils';
+import { composeCmakeSettingsScript, getCmakeSettingsFilePath, settingsSetInWestArgs, withoutCmakeSettings } from './cmakeSettingsFile';
 import { expandAndNormalizeWestArgs, getWestBuildSourceDirArgValue, hasWestBuildSourceDirArg, splitWestBuildArgs } from './westArgUtils';
-import { getWestBuildStatePath, needsPristineRebuild, WestBuildState } from './westBuildState';
+import { getWestBuildStatePath, needsPristineRebuild, WEST_BUILD_STATE_FORMAT_VERSION, WestBuildState } from './westBuildState';
 
 export interface PrepareWestBuildExecutionOptions {
   pristine: 'never' | 'always';
@@ -26,6 +27,13 @@ export interface PrepareWestBuildExecutionOptions {
   target?: string;
   /** Run only the CMake configure stage (west build --cmake-only); never compiles. */
   cmakeOnly?: boolean;
+  /** The shell the command is for; the default terminal profile's when omitted. */
+  shellKind?: string;
+}
+
+export interface CmakeSettingsFile {
+  path: string;
+  content: string;
 }
 
 export interface PreparedWestBuildExecution {
@@ -34,6 +42,8 @@ export interface PreparedWestBuildExecution {
   buildDirPath: string;
   buildState: WestBuildState;
   needsConfigure: boolean;
+  /** The file the command passes to CMake with -C, to write before it runs; only when it configures. */
+  cmakeSettingsFile?: CmakeSettingsFile;
 }
 
 export function prepareWestBuildExecution(
@@ -42,7 +52,7 @@ export function prepareWestBuildExecution(
   buildConfig: ZephyrBuildConfig,
   runOptions: PrepareWestBuildExecutionOptions,
 ): PreparedWestBuildExecution {
-  const shellKind = classifyShell(getShellExe());
+  const shellKind = runOptions.shellKind ?? classifyShell(getShellExe());
   const buildDirPath = path.join(zephyrProject.appRootPath, 'build', buildConfig.name);
   const buildDir = normalizePathForShell(shellKind, buildDirPath);
   const rawWestArgs = runOptions.rawWestArgsOverride && runOptions.rawWestArgsOverride.length > 0
@@ -113,7 +123,19 @@ export function prepareWestBuildExecution(
 
   const venvPath = zephyrProject.venvPath ?? getConfiguredVenvPath(zephyrProject.appWorkspaceFolder) ?? '';
   const baseEnv = { ...sdkEnv, ...workspaceEnv, ...toolchainEnv };
-  const configureEnv = needsConfigure ? normEnvVars : {};
+  // The build configuration settings reach CMake through a -C file, never the environment
+  // (see CMAKE_SETTING_KEYS); a setting the user passes in the west arguments wins.
+  const cmakeSettingsFile: CmakeSettingsFile | undefined = needsConfigure
+    ? {
+      path: getCmakeSettingsFilePath(buildDirPath),
+      content: composeCmakeSettingsScript(rawEnvVars, settingsSetInWestArgs(westArgs, cmakeArgs)),
+    }
+    : undefined;
+  const configureEnv = needsConfigure ? withoutCmakeSettings(normEnvVars) : {};
+  const configureCmakeArgs = [
+    cmakeArgs,
+    cmakeSettingsFile ? `-C "${normalizePathForShell(shellKind, cmakeSettingsFile.path)}"` : '',
+  ].filter(Boolean).join(' ');
 
   const rustBinPath = zephyrProject.selectedRustToolchainInstallation?.binPath;
   const venvBinPath = venvPath && sysbuildEnabled
@@ -149,7 +171,7 @@ export function prepareWestBuildExecution(
     (needsConfigure ? snippetsFlag : '') +
     (needsConfigure && includeDefaultSourceDir ? ` --source-dir "${normalizePathForShell(shellKind, zephyrProject.appRootPath)}"` : '') +
     (westArgs.length > 0 ? ` ${westArgs}` : '') +
-    (needsConfigure && cmakeArgs.length > 0 ? ` -- ${cmakeArgs}` : '');
+    (needsConfigure && configureCmakeArgs.length > 0 ? ` -- ${configureCmakeArgs}` : '');
 
   return {
     command,
@@ -157,7 +179,14 @@ export function prepareWestBuildExecution(
     buildDirPath,
     buildState,
     needsConfigure,
+    ...(cmakeSettingsFile ? { cmakeSettingsFile } : {}),
   };
+}
+
+/** Write the -C file of a prepared build, which must exist before its command runs. */
+export function writeCmakeSettingsFile(file: CmakeSettingsFile): void {
+  fs.mkdirSync(path.dirname(file.path), { recursive: true });
+  fs.writeFileSync(file.path, file.content, 'utf8');
 }
 
 function createWestBuildState(
@@ -172,6 +201,7 @@ function createWestBuildState(
   sourceDirOverride: string | undefined,
 ): WestBuildState {
   return {
+    formatVersion: WEST_BUILD_STATE_FORMAT_VERSION,
     board,
     sysbuild,
     snippets: [...snippets],

@@ -2,7 +2,16 @@ import * as fs from 'fs';
 import path from 'path';
 import { RawEnvVars } from '../execUtils';
 
+/**
+ * Version of how a build passes its settings, saved in the state: a state written by
+ * another version never matches, so the first build after an update re-runs CMake (without
+ * a pristine rebuild). 2: the build configuration settings go through a -C file.
+ */
+export const WEST_BUILD_STATE_FORMAT_VERSION = 2;
+
 export interface WestBuildState {
+  /** WEST_BUILD_STATE_FORMAT_VERSION when written; absent from states of older versions. */
+  formatVersion?: number;
   board: string;
   sysbuild: boolean;
   snippets: string[];

@@ -541,9 +541,6 @@ async function registerFragment(ctx: Ctx, image: KconfigImage, file: string): Pr
   await services.withSettingsLock(image.app, async () => {
     const fresh = await services.resolveApp(image.app.appRootPath);
     const config = fresh.buildConfigs.find(candidate => candidate.name === image.config.name);
-    if (config?.isSysbuild()) {
-      throw new Error(`${image.config.name} now uses sysbuild, and the workbench does not pass EXTRA_CONF_FILE to a sysbuild build`);
-    }
     const outcome = config ? await services.addExtraConfFile(fresh, config, file) : 'missing';
     if (outcome === 'missing') {
       throw new Error(`the build configuration "${image.config.name}" was renamed or removed while this call ran`);
@@ -604,16 +601,6 @@ export const setKconfig: ToolHandler<HostDeps> = async (args, ctx: Ctx) => {
     });
   }
   const target = resolveSetTarget(args, image, fragments);
-  if (register && !target.inBuild) {
-    if (image.config.isSysbuild()) {
-      // The workbench leaves EXTRA_CONF_FILE out of a sysbuild build's environment so it
-      // cannot leak into MCUboot, so a registered fragment would never be merged.
-      throw new McpToolError('INVALID_ARGUMENT',
-        `${image.config.name} uses sysbuild, and the workbench does not pass EXTRA_CONF_FILE to a sysbuild build, so registering a fragment would have no effect.`, {
-          hint: 'Use target "prj_conf" instead.',
-        });
-    }
-  }
   assertNothingRunning(ctx, image, target);
   if (persist) {
     // After a configuration file changed, .config differs from the merge for that
@@ -763,10 +750,7 @@ export const setKconfig: ToolHandler<HostDeps> = async (args, ctx: Ctx) => {
   }
   const notInBuild = target.kind === 'fragment' && !target.inBuild && !register && !alreadyListed
     ? {
-      in_build_note: image.config.isSysbuild()
-        // register_fragment is refused for sysbuild, so do not suggest it.
-        ? 'This fragment is not part of the build, and a sysbuild configuration does not pass EXTRA_CONF_FILE to its images, so the change has no effect. Use target "prj_conf" instead.'
-        : 'This fragment is not part of the build, so the change has no effect until it is added to EXTRA_CONF_FILE. Repeat with register_fragment true to add it.',
+      in_build_note: 'This fragment is not part of the build, so the change has no effect until it is added to EXTRA_CONF_FILE. Repeat with register_fragment true to add it.',
     }
     : {};
   if (dryRun) {

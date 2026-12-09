@@ -186,14 +186,13 @@ describe('set_kconfig registering a fragment while configure changes the configu
     assert.deepEqual(stored[0]['env.EXTRA_CONF_FILE'], ['${workspaceFolder}/prj-extra.conf']);
   });
 
-  it('refuses the registration when the configuration switched to sysbuild meanwhile', async () => {
+  it('registers the fragment when the configuration switched to sysbuild meanwhile', async () => {
     const setting = register();
     await sessionEntered;
     await configure({ target: 'build_config', action: 'update', config_name: 'primary', sysbuild: true }, ctx('configure'));
     openSession();
     const result = await setting;
-    assert.equal(result.target.registered, false);
-    assert.match(result.registration_error, /sysbuild/);
-    assert.deepEqual(stored[0]['env.EXTRA_CONF_FILE'], ['${workspaceFolder}/prj-extra.conf']);
+    assert.equal(result.target.registered, true);
+    assert.deepEqual(stored[0]['env.EXTRA_CONF_FILE'], ['${workspaceFolder}/prj-extra.conf', '${workspaceFolder}/extra.conf']);
   });
 });

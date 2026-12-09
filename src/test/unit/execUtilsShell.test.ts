@@ -13,6 +13,7 @@ import {
   concatCommands,
   createSetupTerminal,
   getResolvedShell,
+  getShellEchoLiteralCommand,
   getShellSourceCommand,
   getSubstitutedShellName,
   isCshFamily,
@@ -382,6 +383,35 @@ describe('buildTerminalEnvCommands', () => {
       '============================================',
     ]);
     assert.equal(bannerLines.length, echoCommands.length);
+  });
+
+  it('shows the info groups after the others without setting them', () => {
+    const command = 'west build --build-dir "/ws/app/build/primary" -- -C "/ws/app/build/.zephyr-workbench/primary.cmake"';
+    const { setCommands, echoCommands, bannerLines } = buildTerminalEnvCommands('bash',
+      [{ label: 'Zephyr build system', env: { ZEPHYR_BASE: '/ws/zephyr' } }],
+      [{ label: 'Build settings', env: { EXTRA_CONF_FILE: '/ws/a.conf', PRISTINE_BUILD_COMMAND: command } }]);
+    assert.deepEqual(setCommands, ['export ZEPHYR_BASE="/ws/zephyr"']);
+    assert.deepEqual(bannerLines.slice(2, 6), [
+      'ZEPHYR_BASE=/ws/zephyr', '----- Build settings -----', 'EXTRA_CONF_FILE=/ws/a.conf', `PRISTINE_BUILD_COMMAND=${command}`,
+    ]);
+    assert.equal(echoCommands[5], `echo 'PRISTINE_BUILD_COMMAND=${command}'`);
+  });
+});
+
+describe('getShellEchoLiteralCommand', () => {
+  const text = 'X=west build --build-dir "C:\\a & b" -- -C \'q\' & more';
+
+  it('single-quotes the text for POSIX shells and PowerShell', () => {
+    assert.equal(getShellEchoLiteralCommand('bash', "a 'b' \"c\""), `echo 'a '\\''b'\\'' "c"'`);
+    assert.equal(getShellEchoLiteralCommand('pwsh.exe', "a 'b'"), `Write-Output 'a ''b'''`);
+  });
+
+  it('escapes the cmd.exe operators outside double quotes only', () => {
+    assert.equal(getShellEchoLiteralCommand('cmd.exe', text), 'echo X=west build --build-dir "C:\\a & b" -- -C \'q\' ^& more');
+  });
+
+  it('falls back to double quotes for text the shell cannot single-quote', () => {
+    assert.equal(getShellEchoLiteralCommand('bash', 'X=/ws/é'), 'echo "X=/ws/é"');
   });
 });
 
