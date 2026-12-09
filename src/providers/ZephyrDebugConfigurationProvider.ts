@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import path from 'path';
 import { findConfigTask, getZephyrApplication } from '../utils/utils';
 import { WestRunner } from '../debug/runners/WestRunner';
-import { createOpenocdCfg, createWestWrapper, extractDebugBuildConfigName, extractWorkspaceApplicationPathFromDebugConfigName, syncLaunchConfigurationProjectPaths } from '../utils/debugTools/debugUtils';
+import { createOpenocdCfg, createWestWrapper, getOpenocdCfgOptions, extractDebugBuildConfigName, extractWorkspaceApplicationPathFromDebugConfigName, syncLaunchConfigurationProjectPaths } from '../utils/debugTools/debugUtils';
 import { ZephyrApplication } from '../models/ZephyrApplication';
 import { getTerminalDefaultProfile } from '../utils/execUtils';
 
@@ -34,7 +34,7 @@ export class ZephyrDebugConfigurationProvider implements vscode.DebugConfigurati
         createWestWrapper(appProject, buildConfigName);
         switch(runnerName) {
           case 'openocd': 
-            createOpenocdCfg(appProject, buildConfigName);
+            createOpenocdCfg(appProject, buildConfigName, getOpenocdCfgOptions(config));
             break;
           case 'pyocd':
             // Assume target was already installed from "Debug Manager"

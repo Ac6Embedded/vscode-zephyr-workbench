@@ -5,6 +5,7 @@ import { randomUUID } from 'crypto';
 import { getZephyrApplication } from '../utils/utils';
 import {
   createOpenocdCfg,
+  getOpenocdCfgOptions,
   extractDebugBuildConfigName,
   extractWorkspaceApplicationPathFromDebugConfigName,
   getRunner,
@@ -101,7 +102,7 @@ export class ZephyrWestServerDebugConfigurationProvider implements vscode.DebugC
     }
 
     if (WestRunner.extractRunner(config.debugServerArgs) === 'openocd') {
-      createOpenocdCfg(project, buildConfigName);
+      createOpenocdCfg(project, buildConfigName, getOpenocdCfgOptions(config));
     }
 
     return config;

@@ -14,6 +14,7 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 ### Debug Manager
 - With the OpenOCD runner, the debug server no longer gets `--config openocd.cfg`. That argument replaced the board's own OpenOCD config: boards that set `--config` in their runners.yaml stopped on "Can't find openocd.cfg", and west could not start for boards without a `support` folder. The gdb.cfg that stops OpenOCD when the debugger detaches is now passed with `--cmd-pre-init`. Launch configurations written by an earlier version are brought to this form when a debug session starts, without applying them again.
 - A `--config` added to the OpenOCD arguments in the Debug Manager now replaces the board's config instead of being added to it, as with plain `west debugserver`. To keep the board's `support/openocd.cfg` and add a file of your own, also add `--config openocd.cfg`, or load your file with `--cmd-pre-init "source {<file>}"`.
+- On a multicore board, debugging with OpenOCD now reaches the core of the domain you selected. OpenOCD served the first core on the GDB port, so debugging the second core's domain (for example the Cortex-M4 domain of `stm32h747i_disco`) connected to the first core. The core is the one the board gives the domain with `--target-handle` in its board.cmake; it is served on the GDB port shown in the Debug Manager, and the other cores on no port. Boards without `--target-handle` work as before.
 
 ## [4.3.8]
 
