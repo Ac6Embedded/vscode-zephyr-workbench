@@ -919,19 +919,14 @@ function withDebugServerBuildDir(debugServerArgs: string | undefined, buildDirEx
     : `${debugServerArgs} --build-dir ${quotedBuildDir}`;
 }
 
-// Point the OpenOCD `--config` of the generated gdb.cfg at the build
-// configuration's debug folder. Entries written before it lived there carry
-// ${workspaceFolder}/build/.debug/gdb.cfg, which for a West workspace
-// application is under the west workspace, where no gdb.cfg is written.
-function withOpenocdGdbCfg(debugServerArgs: string | undefined, workspaceRelativeBuildDir: string): string | undefined {
-  if (!debugServerArgs) {
-    return debugServerArgs;
-  }
-
-  return debugServerArgs.replace(/--config(?:\s+|=)("[^"]*"|\S+)/g, (match, value: string) =>
-    Openocd.GDB_CFG_PATTERN.test(value.replace(/^"(.*)"$/, '$1'))
-      ? `--config "${Openocd.getGdbCfgLaunchPath(workspaceRelativeBuildDir)}"`
-      : match);
+// Bring the args of an entry written by an older version, or for another build
+// folder, to the form the runner writes now (see WestRunner.refreshStoredArgs).
+function withRefreshedRunnerArgs(debugServerArgs: string | undefined, workspaceRelativeBuildDir: string): string | undefined {
+  const runnerName = WestRunner.extractRunner(debugServerArgs);
+  const runner = runnerName ? getRunner(runnerName) : undefined;
+  return runner && debugServerArgs
+    ? runner.refreshStoredArgs(debugServerArgs, workspaceRelativeBuildDir)
+    : debugServerArgs;
 }
 
 function resolveWorkspaceExpression(value: string | undefined, workspaceFolder: vscode.WorkspaceFolder): string | undefined {
@@ -1131,7 +1126,7 @@ export function syncLaunchConfigurationProjectPaths(
       config[programKey] = paths.program;
     }
     if (config.type === ZW_DEBUG_TYPE && typeof config.debugServerArgs === 'string') {
-      config.debugServerArgs = withOpenocdGdbCfg(withDebugServerBuildDir(
+      config.debugServerArgs = withRefreshedRunnerArgs(withDebugServerBuildDir(
         config.debugServerArgs,
         '${workspaceFolder}/' + paths.workspaceRelativeBuildDir,
       ), paths.workspaceRelativeBuildDir);
@@ -1145,7 +1140,7 @@ export function syncLaunchConfigurationProjectPaths(
   // the selected app without storing extension-private keys inside cppdbg.
   config.cwd = paths.cwd;
   config.debugServerPath = paths.debugServerPath;
-  config.debugServerArgs = withOpenocdGdbCfg(withDebugServerBuildDir(
+  config.debugServerArgs = withRefreshedRunnerArgs(withDebugServerBuildDir(
     config.debugServerArgs,
     '${workspaceFolder}/' + paths.workspaceRelativeBuildDir,
   ), paths.workspaceRelativeBuildDir);
