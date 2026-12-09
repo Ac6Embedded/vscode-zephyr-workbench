@@ -2187,23 +2187,66 @@ export async function checkPyOCDTarget(name: string, venvPath?: string): Promise
   return (await getPyOCDTargetsJson(false, venvPath)).some(t => t.name.toLowerCase() === wanted);
 }
 
-/**
- * Whether the CMSIS pack index has ever been downloaded (it is per-user,
- * shared by every venv). undefined when it cannot be determined (no python,
- * no cmsis-pack-manager). Used to proactively suggest "Update index".
- */
-export async function hasPyOCDPackIndex(venvPath?: string): Promise<boolean | undefined> {
-  const { code, stdout } = await execPyOCDCapture(
-    `python -c "import cmsis_pack_manager as m; c=m.Cache(True, False); print('IDX1' if c.index else 'IDX0')"`,
-    { venvPath },
-  );
-  if (code !== 0) {
+/** The CMSIS-Pack index file (`index.json`, per-user, shared by every venv). */
+export interface PyOCDPackIndexState {
+  /** When the file was last written, in nanoseconds; undefined when there is none. */
+  modified?: string;
+  /** The number of devices it lists. */
+  devices: number;
+}
+
+const PYOCD_PACK_INDEX_MARKER = 'ZW_PACK_INDEX';
+const PYOCD_INDEX_DOWNLOAD_FAILED = 'The CMSIS-Pack index could not be downloaded. Check your network or proxy, then try again.';
+
+/** Reads the line the query of getPyOCDPackIndexState prints. */
+export function parsePyOCDPackIndexState(stdout: string): PyOCDPackIndexState | undefined {
+  const match = new RegExp(`${PYOCD_PACK_INDEX_MARKER} (\\S+) (\\d+)`).exec(stdout);
+  if (!match) {
     return undefined;
   }
-  if (stdout.includes('IDX1')) {
-    return true;
+  return { modified: match[1] === '-' ? undefined : match[1], devices: Number(match[2]) };
+}
+
+/**
+ * The CMSIS-Pack index as cmsis-pack-manager (pyOCD's pack library) sees it.
+ * undefined when it cannot be read (no python, no cmsis-pack-manager).
+ */
+export async function getPyOCDPackIndexState(venvPath?: string): Promise<PyOCDPackIndexState | undefined> {
+  const { code, stdout } = await execPyOCDCapture(
+    'python -c "import os, cmsis_pack_manager as m; c=m.Cache(True, False); p=c.index_path; '
+    + `print('${PYOCD_PACK_INDEX_MARKER}', os.stat(p).st_mtime_ns if os.path.isfile(p) else '-', len(c.index))"`,
+    { venvPath },
+  );
+  return code === 0 ? parsePyOCDPackIndexState(stdout) : undefined;
+}
+
+/**
+ * Whether the CMSIS pack index has ever been downloaded. undefined when it
+ * cannot be determined. Used to proactively suggest "Update index".
+ */
+export async function hasPyOCDPackIndex(venvPath?: string): Promise<boolean | undefined> {
+  const state = await getPyOCDPackIndexState(venvPath);
+  return state ? state.devices > 0 : undefined;
+}
+
+/**
+ * Why `pyocd pack update` left the index as it was, read from the index before
+ * and after it; undefined when the index was written again, or when it cannot
+ * be read. pyOCD exits 0 when the download fails, and then does not write the
+ * index, so an index that was not written again is a failed download.
+ */
+export function getPyOCDPackIndexUpdateError(
+  before: PyOCDPackIndexState | undefined, after: PyOCDPackIndexState | undefined,
+): string | undefined {
+  if (!after) {
+    return undefined;
   }
-  return stdout.includes('IDX0') ? false : undefined;
+  const written = after.modified !== undefined && after.modified !== before?.modified;
+  if (written && after.devices > 0) {
+    return undefined;
+  }
+  const kept = after.devices > 0 ? ' The index downloaded before is kept.' : '';
+  return `${PYOCD_INDEX_DOWNLOAD_FAILED}${kept}`;
 }
 
 export async function getInstalledPyOCDPacks(venvPath?: string): Promise<PyOCDPackInfo[]> {
@@ -2227,26 +2270,16 @@ export async function getMissingPyOCDPacks(packs: string[], venvPath?: string): 
   return packs.filter(p => !installed.has(p.toLowerCase()));
 }
 
-/**
- * `pyocd pack update` and `pyocd pack find` exit 0 when the pack index cannot
- * be downloaded (they only print `Could not open file ".../aliases.json"`), so
- * a network or proxy failure looks like a search with no result. Throws when
- * the index is still missing, so the caller reports the download, not a
- * device that does not exist.
- */
-async function assertPyOCDPackIndex(opts: PyOCDExecOptions): Promise<void> {
-  if (await hasPyOCDPackIndex(opts.venvPath) === false) {
-    throw new Error('The CMSIS-Pack index could not be downloaded. Check your network or proxy, then try again.');
-  }
-}
-
 export async function findPyOCDPacks(pattern: string, opts: PyOCDExecOptions = {}): Promise<PyOCDPackInfo[]> {
   // Streams via execPyOCD: a missing pack index makes `pack find` download it
   // first, which is slow and emits progress ticks.
   const out = await execPyOCD(`pyocd pack find "${sanitizePyOCDPattern(pattern)}"`, opts);
   const packs = parsePyOCDTable(out);
-  if (packs.length === 0) {
-    await assertPyOCDPackIndex(opts);
+  // pyOCD exits 0 when that download fails, so a network or proxy failure
+  // looks like a search with no result: report the download instead. With an
+  // index in place, `pack find` downloads nothing and no row means no device.
+  if (packs.length === 0 && await hasPyOCDPackIndex(opts.venvPath) === false) {
+    throw new Error(PYOCD_INDEX_DOWNLOAD_FAILED);
   }
   return packs
     .filter(row => row.length >= 4)
@@ -2286,8 +2319,12 @@ export async function dryRunInstallPyOCDPacks(pattern: string, opts: PyOCDExecOp
 
 export async function updatePyOCDPack(opts: PyOCDExecOptions = {}): Promise<string> {
   try {
+    const before = await getPyOCDPackIndexState(opts.venvPath);
     const out = await execPyOCD('pyocd pack update', { show: true, ...opts });
-    await assertPyOCDPackIndex(opts);
+    const error = getPyOCDPackIndexUpdateError(before, await getPyOCDPackIndexState(opts.venvPath));
+    if (error) {
+      throw new Error(error);
+    }
     return out;
   } finally {
     invalidatePyOCDTargetsCache();
