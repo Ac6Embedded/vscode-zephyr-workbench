@@ -106,6 +106,11 @@ describe('debugToolManifestUtils', () => {
       }
     });
 
+    it('comes before a standalone STM32CubeProgrammer, so west runs the pair of STM32CubeCLT', () => {
+      const ids = SHIPPED.debug_tools!.map(tool => tool.tool);
+      assert.ok(ids.indexOf('stm32cubeclt') < ids.indexOf('stm32cubeprogrammer'), ids.join(', '));
+    });
+
     it('matches the folder the Linux installer writes, as case-sensitive as env.py', () => {
       const home = fs.mkdtempSync(path.join(os.tmpdir(), 'zw-cubeclt-'));
       for (const tool of ['STLink-gdb-server', 'STM32CubeProgrammer']) {

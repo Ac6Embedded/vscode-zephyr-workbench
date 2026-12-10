@@ -248,6 +248,58 @@ debug_tools:
     darwin:
       - "/Applications/SEGGER/JLink*"
       - "/Applications/JLink*"
+- tool: stm32cubeclt
+  name: STM32CubeCLT
+  version: 1.21.0
+  tooltip: It includes most of the STM32 tools, including the ST-LINK GDB Server, STM32CubeProgrammer and the SVDs 
+  version-source: detect-path
+  version-regex: '/STM32CubeCLT_([\d.]+)/i'
+  website: https://www.st.com/en/development-tools/stm32cubeclt.html#section-get-software-table
+  vendor: ST
+  type: debug_server
+  group: STM32
+  root: false
+  no_edit: true
+  runners: [stlink_gdbserver]
+  # Detect the STM32CubeCLT package root. The ST-LINK GDB Server,
+  # STM32CubeProgrammer, and SVD paths are derived from this root.
+  explicit-detect:
+    windows:
+      - "C:/ST/STM32CubeCLT_*"
+      - "${HOME}/st/STM32CubeCLT_*"
+      - "${USERPROFILE}/st/STM32CubeCLT_*"
+    linux:
+      - "/opt/st/STM32CubeCLT_*"
+      - "${HOME}/st/STM32CubeCLT_*"
+    darwin:
+      - "/opt/ST/STM32CubeCLT_*"
+      - "${HOME}/st/STM32CubeCLT_*"
+  # Put the ST-LINK GDB Server and STM32CubeProgrammer of every STM32CubeCLT
+  # found above on the PATH: west finds them there (on Linux and Windows), or
+  # only in /opt/st and C:/ST. Keep one pair per explicit-detect location.
+  # This tool stays before stm32cubeprogrammer: env.yml keeps the manifest
+  # order, so the PATH gives west the STM32CubeProgrammer of STM32CubeCLT, the
+  # one ST ships with its ST-LINK GDB Server, before a standalone one.
+  # The package folder is matched by `*`, not by its name: env.py's glob is
+  # case-sensitive on Linux, where the installer writes `stm32cubeclt_<version>`.
+  auto-detect:
+    windows:
+      - "C:/ST/*/STLink-gdb-server/bin"
+      - "C:/ST/*/STM32CubeProgrammer/bin"
+      - "${HOME}/st/*/STLink-gdb-server/bin"
+      - "${HOME}/st/*/STM32CubeProgrammer/bin"
+      - "${USERPROFILE}/st/*/STLink-gdb-server/bin"
+      - "${USERPROFILE}/st/*/STM32CubeProgrammer/bin"
+    linux:
+      - "/opt/st/*/STLink-gdb-server/bin"
+      - "/opt/st/*/STM32CubeProgrammer/bin"
+      - "${HOME}/st/*/STLink-gdb-server/bin"
+      - "${HOME}/st/*/STM32CubeProgrammer/bin"
+    darwin:
+      - "/opt/ST/*/STLink-gdb-server/bin"
+      - "/opt/ST/*/STM32CubeProgrammer/bin"
+      - "${HOME}/st/*/STLink-gdb-server/bin"
+      - "${HOME}/st/*/STM32CubeProgrammer/bin"
 - tool: stm32cubeprogrammer
   name: STM32CubeProgrammer
   version: 2.17.0 
@@ -278,55 +330,6 @@ debug_tools:
     darwin:
       - "/Applications/STMicroelectronics/STM32CubeProgrammer/STM32CubeProgrammer.app/Contents/MacOS/bin"
       - "/Applications/STM32CubeProgrammer/STM32CubeProgrammer.app/Contents/MacOS/bin"
-- tool: stm32cubeclt
-  name: STM32CubeCLT
-  version: 1.21.0
-  tooltip: It includes most of the STM32 tools, including the ST-LINK GDB Server, STM32CubeProgrammer and the SVDs 
-  version-source: detect-path
-  version-regex: '/STM32CubeCLT_([\d.]+)/i'
-  website: https://www.st.com/en/development-tools/stm32cubeclt.html#section-get-software-table
-  vendor: ST
-  type: debug_server
-  group: STM32
-  root: false
-  no_edit: true
-  runners: [stlink_gdbserver]
-  # Detect the STM32CubeCLT package root. The ST-LINK GDB Server,
-  # STM32CubeProgrammer, and SVD paths are derived from this root.
-  explicit-detect:
-    windows:
-      - "C:/ST/STM32CubeCLT_*"
-      - "${HOME}/st/STM32CubeCLT_*"
-      - "${USERPROFILE}/st/STM32CubeCLT_*"
-    linux:
-      - "/opt/st/STM32CubeCLT_*"
-      - "${HOME}/st/STM32CubeCLT_*"
-    darwin:
-      - "/opt/ST/STM32CubeCLT_*"
-      - "${HOME}/st/STM32CubeCLT_*"
-  # Put the ST-LINK GDB Server and STM32CubeProgrammer of every STM32CubeCLT
-  # found above on the PATH: west finds them there (on Linux and Windows), or
-  # only in /opt/st and C:/ST. Keep one pair per explicit-detect location.
-  # The package folder is matched by `*`, not by its name: env.py's glob is
-  # case-sensitive on Linux, where the installer writes `stm32cubeclt_<version>`.
-  auto-detect:
-    windows:
-      - "C:/ST/*/STLink-gdb-server/bin"
-      - "C:/ST/*/STM32CubeProgrammer/bin"
-      - "${HOME}/st/*/STLink-gdb-server/bin"
-      - "${HOME}/st/*/STM32CubeProgrammer/bin"
-      - "${USERPROFILE}/st/*/STLink-gdb-server/bin"
-      - "${USERPROFILE}/st/*/STM32CubeProgrammer/bin"
-    linux:
-      - "/opt/st/*/STLink-gdb-server/bin"
-      - "/opt/st/*/STM32CubeProgrammer/bin"
-      - "${HOME}/st/*/STLink-gdb-server/bin"
-      - "${HOME}/st/*/STM32CubeProgrammer/bin"
-    darwin:
-      - "/opt/ST/*/STLink-gdb-server/bin"
-      - "/opt/ST/*/STM32CubeProgrammer/bin"
-      - "${HOME}/st/*/STLink-gdb-server/bin"
-      - "${HOME}/st/*/STM32CubeProgrammer/bin"
 - tool: linkserver
   name: NXP LinkServer for Microcontrollers
   version: 24.9.75
