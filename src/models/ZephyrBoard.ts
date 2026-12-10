@@ -201,17 +201,30 @@ export class ZephyrBoard {
    * Returns undefined if the file does not exist or has no socs entry.
    */
   public getSocName(): string | undefined {
+    const socs: any[] | undefined = this.readBoardYmlEntry()?.socs;
+    if (Array.isArray(socs) && socs.length > 0 && socs[0].name) {
+      return socs[0].name;
+    }
+    return undefined;
+  }
+
+  /**
+   * Read the vendor from the board.yml file. Unlike `vendor`, which comes from
+   * the twister yaml, it is set for every board (some twister files leave it out).
+   */
+  public getBoardYmlVendor(): string | undefined {
+    const vendor = this.readBoardYmlEntry()?.vendor;
+    return typeof vendor === 'string' && vendor.trim().length > 0 ? vendor.trim() : undefined;
+  }
+
+  /** The `board` entry of board.yml, or undefined when the file is missing or unreadable. */
+  private readBoardYmlEntry(): any | undefined {
     try {
       const boardYmlPath = this.boardYMLPath;
       if (!fs.existsSync(boardYmlPath)) {
         return undefined;
       }
-      const content = fs.readFileSync(boardYmlPath, 'utf8');
-      const data = yaml.parse(content);
-      const socs: any[] | undefined = data?.board?.socs;
-      if (Array.isArray(socs) && socs.length > 0 && socs[0].name) {
-        return socs[0].name;
-      }
+      return yaml.parse(fs.readFileSync(boardYmlPath, 'utf8'))?.board;
     } catch {
       // Ignore parse errors
     }

@@ -12,6 +12,9 @@
 # `version-command`, `version-file`, and `version-source` can be a string or OS-specific map.
 # `runners` = Zephyr runner names this tool serves when they differ from its `tool` id and `alias`
 # (the environment check uses it to tell whether a board's runner has its tool installed).
+# `needed-for` = boards that need this variant of an alias: board.yml `vendors`, or SoC name
+# patterns `socs` (`*` matches anything, case-insensitive). Debug Manager warns when such a
+# board uses the openocd runner while another variant of the alias is the default.
 
 #--- use versionning, this is needed to manage env.yml, mainly for auto-detect ---
 version: 3
@@ -87,6 +90,8 @@ debug_tools:
   website: https://github.com/espressif/openocd-esp32/releases
   type: debug_server
   group: Openocds/ESP32
+  needed-for:
+    vendors: [espressif]
   install_dir: openocds/openocd-esp32
   explicit-detect:
     windows:
@@ -141,6 +146,10 @@ debug_tools:
   vendor: Texas Instruments
   type: debug_server
   group: Openocds/TI
+  # Not the whole vendor: OpenOCD Zephyr debugs the CC13xx/CC26xx, CC32xx, MSP432, TM4C and AM62
+  # boards, but has no target files for these SoCs.
+  needed-for:
+    socs: ["mspm0*", "mspm33*", "am13*", "am243*", "cc23*", "cc27*", "cc35*"]
   install_dir: openocds/openocd-ti
   explicit-detect:
     windows:
@@ -168,6 +177,8 @@ debug_tools:
   vendor: Infineon
   type: debug_server
   group: Openocds/Infineon
+  needed-for:
+    vendors: [infineon, cypress]
   root: true
   no_edit: true
   # Explicitly points to the command dir used by the panel and env.yml.
