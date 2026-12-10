@@ -14,7 +14,7 @@
 # (the environment check uses it to tell whether a board's runner has its tool installed).
 
 #--- use versionning, this is needed to manage env.yml, mainly for auto-detect ---
-version: 3
+version: 4
 other_content:
 - tool: yq
   os:
@@ -304,6 +304,29 @@ debug_tools:
     darwin:
       - "/opt/ST/STM32CubeCLT_*"
       - "${HOME}/st/STM32CubeCLT_*"
+  # Put the ST-LINK GDB Server and STM32CubeProgrammer of every STM32CubeCLT
+  # found above on the PATH: west finds them there (on Linux and Windows), or
+  # only in /opt/st and C:/ST. Keep one pair per explicit-detect location.
+  # The package folder is matched by `*`, not by its name: env.py's glob is
+  # case-sensitive on Linux, where the installer writes `stm32cubeclt_<version>`.
+  auto-detect:
+    windows:
+      - "C:/ST/*/STLink-gdb-server/bin"
+      - "C:/ST/*/STM32CubeProgrammer/bin"
+      - "${HOME}/st/*/STLink-gdb-server/bin"
+      - "${HOME}/st/*/STM32CubeProgrammer/bin"
+      - "${USERPROFILE}/st/*/STLink-gdb-server/bin"
+      - "${USERPROFILE}/st/*/STM32CubeProgrammer/bin"
+    linux:
+      - "/opt/st/*/STLink-gdb-server/bin"
+      - "/opt/st/*/STM32CubeProgrammer/bin"
+      - "${HOME}/st/*/STLink-gdb-server/bin"
+      - "${HOME}/st/*/STM32CubeProgrammer/bin"
+    darwin:
+      - "/opt/ST/*/STLink-gdb-server/bin"
+      - "/opt/ST/*/STM32CubeProgrammer/bin"
+      - "${HOME}/st/*/STLink-gdb-server/bin"
+      - "${HOME}/st/*/STM32CubeProgrammer/bin"
 - tool: linkserver
   name: NXP LinkServer for Microcontrollers
   version: 24.9.75

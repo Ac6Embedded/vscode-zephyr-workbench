@@ -1,5 +1,6 @@
 import { strict as assert } from 'assert';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import yaml from 'yaml';
 import {
@@ -85,5 +86,39 @@ describe('debugToolManifestUtils', () => {
     assert.equal(getConfiguredDebugToolPath({ runners: { jlink: { path: '/opt/jlink' } } }, 'jlink'), '/opt/jlink');
     assert.equal(getConfiguredDebugToolPath({ runners: { jlink: { path: '' } } }, 'jlink'), undefined);
     assert.equal(getConfiguredDebugToolPath(undefined, 'jlink'), undefined);
+  });
+
+  // west finds the ST-LINK GDB Server and STM32CubeProgrammer on the PATH, or
+  // only in /opt/st or C:/ST (Ac6Embedded/vscode-zephyr-workbench#269), and
+  // env.py puts the `auto-detect` folders of the manifest on the PATH.
+  describe('STM32CubeCLT on the PATH', () => {
+    const cubeClt = SHIPPED.debug_tools!.find(tool => tool.tool === 'stm32cubeclt')!;
+    const detect = cubeClt['explicit-detect'] as Record<string, string[]>;
+    const autoDetect = cubeClt['auto-detect'] as Record<string, string[]>;
+
+    it('covers every folder where the Debug Tools panel finds STM32CubeCLT', () => {
+      for (const platform of ['windows', 'linux', 'darwin']) {
+        const expected = detect[platform].flatMap(pattern => {
+          const parent = path.posix.dirname(pattern);
+          return [`${parent}/*/STLink-gdb-server/bin`, `${parent}/*/STM32CubeProgrammer/bin`];
+        });
+        assert.deepEqual(autoDetect[platform], expected, platform);
+      }
+    });
+
+    it('matches the folder the Linux installer writes, as case-sensitive as env.py', () => {
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'zw-cubeclt-'));
+      for (const tool of ['STLink-gdb-server', 'STM32CubeProgrammer']) {
+        fs.mkdirSync(path.join(home, 'st', 'stm32cubeclt_1.23.0', tool, 'bin'), { recursive: true });
+      }
+      const { sync: globSync } = require('glob');
+      const found = autoDetect.linux
+        .filter(pattern => pattern.startsWith('${HOME}/'))
+        .flatMap(pattern => globSync(pattern.replace('${HOME}', home.split(path.sep).join('/')), { nocase: false }) as string[]);
+      assert.deepEqual(found.map(match => path.relative(home, match).split(path.sep).join('/')).sort(), [
+        'st/stm32cubeclt_1.23.0/STLink-gdb-server/bin',
+        'st/stm32cubeclt_1.23.0/STM32CubeProgrammer/bin',
+      ]);
+    });
   });
 });
