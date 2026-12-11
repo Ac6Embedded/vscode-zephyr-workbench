@@ -214,6 +214,15 @@
             "description": "List of registered Rust Toolchain entries (installed standalone or through rustup).\nEach entry is an object { \"toolchainPath\": \"...\", \"version\": \"...\", \"targets\": [\"thumbv7em-none-eabi\", ...], \"rustupToolchain\": \"stable|1.87.0 (rustup installs only)\", \"cToolchainType\": \"zephyr-sdk|gnuarmemb\", \"cToolchainPath\": \"...\", \"llvmPath\": \"...\" }\nllvmPath points to a host LLVM installation; its libclang directory is exposed as LIBCLANG_PATH for bindgen.",
             "scope": "machine"
           },
+          "zephyr-workbench.listWestWorkspaces": {
+            "type": "array",
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "description": "West workspaces known on this machine. Each window lists them in the West Workspaces view, even when they are not open in it, so they are not lost when an application folder is opened on its own. Filled in when a west workspace is opened or used by an application.",
+            "scope": "machine"
+          },
           "zephyr-workbench.westWorkspace": {
             "type": "string",
             "default": "",
@@ -1011,6 +1020,18 @@
         "category": "Zephyr Workbench/Workspace"
       },
       {
+        "command": "zephyr-workbench-west-workspace.add-to-window",
+        "title": "Add to Window",
+        "icon": "$(add)",
+        "category": "Zephyr Workbench/Workspace"
+      },
+      {
+        "command": "zephyr-workbench-west-workspace.forget",
+        "title": "Remove from List",
+        "icon": "$(close)",
+        "category": "Zephyr Workbench/Workspace"
+      },
+      {
         "command": "zephyr-workbench-west-workspace.open-terminal",
         "title": "Open Terminal",
         "icon": "$(console)",
@@ -1671,6 +1692,16 @@
           "command": "zephyr-workbench-west-workspace.open-terminal",
           "group": "inline@0",
           "when": "view == zephyr-workbench-west-workspace && viewItem =~ /^west-workspace(-hasvenv)?(-blobs)?$/"
+        },
+        {
+          "command": "zephyr-workbench-west-workspace.add-to-window",
+          "group": "inline@0",
+          "when": "view == zephyr-workbench-west-workspace && viewItem == west-workspace-not-open"
+        },
+        {
+          "command": "zephyr-workbench-west-workspace.forget",
+          "group": "inline@1",
+          "when": "view == zephyr-workbench-west-workspace && viewItem =~ /^west-workspace-(not-open|missing)$/"
         },
         {
           "command": "zephyr-workbench.west-manager",
@@ -2471,6 +2502,14 @@
         },
         {
           "command": "zephyr-workbench-west-workspace.delete",
+          "when": "false"
+        },
+        {
+          "command": "zephyr-workbench-west-workspace.add-to-window",
+          "when": "false"
+        },
+        {
+          "command": "zephyr-workbench-west-workspace.forget",
           "when": "false"
         },
         {

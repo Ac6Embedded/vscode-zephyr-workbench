@@ -6,9 +6,11 @@ import {
   readWorkspaceApplicationEntries,
   resolveWorkspaceApplicationPath,
 } from '../utils/zephyr/workspaceApplications';
+import { getKnownWestWorkspacePathsNotOpen } from '../utils/zephyr/knownWestWorkspaces';
 
 type WestWorkspaceProviderItem =
   | WestWorkspaceTreeItem
+  | WestWorkspaceNotOpenTreeItem
   | WestWorkspaceApplicationsTreeItem
   | WestWorkspaceApplicationTreeItem
   | WestWorkspaceRootConfigurationsTreeItem
@@ -25,17 +27,20 @@ export class WestWorkspaceDataProvider implements vscode.TreeDataProvider<WestWo
 
   getChildren(element?: WestWorkspaceProviderItem | undefined): vscode.ProviderResult<WestWorkspaceProviderItem[]> {
     if(element === undefined) {
-      if(vscode.workspace.workspaceFolders) {
-        const items: WestWorkspaceTreeItem[] = [];
-        for(let workspaceFolder of vscode.workspace.workspaceFolders) {
-          if(WestWorkspace.isWestWorkspaceFolder(workspaceFolder)) {
-            const westWorkspace = new WestWorkspace(workspaceFolder.name, workspaceFolder.uri);
-            const item = new WestWorkspaceTreeItem(westWorkspace, vscode.TreeItemCollapsibleState.Collapsed);
-            items.push(item);
-          }
+      const items: WestWorkspaceProviderItem[] = [];
+      for(let workspaceFolder of vscode.workspace.workspaceFolders ?? []) {
+        if(WestWorkspace.isWestWorkspaceFolder(workspaceFolder)) {
+          const westWorkspace = new WestWorkspace(workspaceFolder.name, workspaceFolder.uri);
+          const item = new WestWorkspaceTreeItem(westWorkspace, vscode.TreeItemCollapsibleState.Collapsed);
+          items.push(item);
         }
-        return Promise.resolve(items);
       }
+      // Known on this machine but not open here: listed so they are not lost,
+      // opened when the user adds them to the window.
+      for (const workspacePath of getKnownWestWorkspacePathsNotOpen()) {
+        items.push(new WestWorkspaceNotOpenTreeItem(workspacePath, WestWorkspace.isWestWorkspacePath(workspacePath)));
+      }
+      return Promise.resolve(items);
     }
 
     if(element instanceof WestWorkspaceTreeItem) {
@@ -188,6 +193,26 @@ export class WestWorkspaceTreeItem extends vscode.TreeItem {
     light: path.join(__filename, '..', '..', 'res', 'icons','zephyr.svg'),
     dark: path.join(__filename, '..', '..', 'res', 'icons','zephyr.svg')
   };
+}
+
+/**
+ * A west workspace known on this machine (setting listWestWorkspaces) that is
+ * not open in this window. Its settings are only read once it is open, so the
+ * row offers to add it to the window, or to forget it.
+ */
+export class WestWorkspaceNotOpenTreeItem extends vscode.TreeItem {
+  constructor(
+    public readonly workspacePath: string,
+    public readonly exists: boolean,
+  ) {
+    super(path.basename(workspacePath), vscode.TreeItemCollapsibleState.None);
+    this.description = exists ? 'not in this window' : 'not found';
+    this.tooltip = exists
+      ? `${workspacePath}\nKnown west workspace, not open in this window. Add it to the window to use it.`
+      : `${workspacePath}\nThis west workspace is no longer found on disk.`;
+    this.iconPath = new vscode.ThemeIcon(exists ? 'folder' : 'warning');
+    this.contextValue = exists ? 'west-workspace-not-open' : 'west-workspace-missing';
+  }
 }
 
 export class WestWorkspaceEnvTreeItem extends vscode.TreeItem {

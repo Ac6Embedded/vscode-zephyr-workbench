@@ -27,7 +27,7 @@ import { runSpdxPipeline, SpdxPipelineError, SpdxStep } from './utils/zephyr/spd
 import { changeBoardQuickStep } from './quicksteps/changeBoardQuickStep';
 import { changeEnvVarQuickStep } from './quicksteps/changeEnvVarQuickStep';
 import { changeWestWorkspaceQuickStep } from './quicksteps/changeWestWorkspaceQuickStep';
-import { ZEPHYR_BUILD_CONFIG_DEFAULT_RUNNER_SETTING_KEY, ZEPHYR_BUILD_CONFIG_CUSTOM_ARGS_SETTING_KEY, ZEPHYR_BUILD_CONFIG_WEST_FLAGS_D_SETTING_KEY, ZEPHYR_PROJECT_BOARD_SETTING_KEY, ZEPHYR_PROJECT_SDK_SETTING_KEY, ZEPHYR_PROJECT_WEST_WORKSPACE_SETTING_KEY, ZEPHYR_WEST_WORKSPACE_APPLICATIONS_SETTING_KEY, ZEPHYR_WEST_WORKSPACE_SELECTED_APPLICATION_SETTING_KEY, ZEPHYR_WORKBENCH_LIST_SDKS_SETTING_KEY, ZEPHYR_WORKBENCH_PATH_TO_ENV_SCRIPT_SETTING_KEY, ZEPHYR_WORKBENCH_SETTING_SECTION_KEY, ZEPHYR_WORKBENCH_VENV_ACTIVATE_PATH_SETTING_KEY, ZEPHYR_WORKBENCH_VENV_PATH_SETTING_KEY } from './constants';
+import { ZEPHYR_BUILD_CONFIG_DEFAULT_RUNNER_SETTING_KEY, ZEPHYR_BUILD_CONFIG_CUSTOM_ARGS_SETTING_KEY, ZEPHYR_BUILD_CONFIG_WEST_FLAGS_D_SETTING_KEY, ZEPHYR_PROJECT_BOARD_SETTING_KEY, ZEPHYR_PROJECT_SDK_SETTING_KEY, ZEPHYR_PROJECT_WEST_WORKSPACE_SETTING_KEY, ZEPHYR_WEST_WORKSPACE_APPLICATIONS_SETTING_KEY, ZEPHYR_WEST_WORKSPACE_SELECTED_APPLICATION_SETTING_KEY, ZEPHYR_WORKBENCH_LIST_SDKS_SETTING_KEY, ZEPHYR_WORKBENCH_LIST_WEST_WORKSPACES_SETTING_KEY, ZEPHYR_WORKBENCH_PATH_TO_ENV_SCRIPT_SETTING_KEY, ZEPHYR_WORKBENCH_SETTING_SECTION_KEY, ZEPHYR_WORKBENCH_VENV_ACTIVATE_PATH_SETTING_KEY, ZEPHYR_WORKBENCH_VENV_PATH_SETTING_KEY } from './constants';
 import {
 	extractDebugBuildConfigName,
 	extractDebugDomainName,
@@ -37,7 +37,7 @@ import {
 	getStaticFlashRunnerNames,
 } from './utils/debugTools/debugUtils';
 import { readDomainsForBuildDir } from './utils/zephyr/domainsYamlUtils';
-import { ensureTerminalStickyScrollDisabled, executeTask, TaskLaunchDeclined, getSubstitutedShellName, getTerminalDefaultProfile, normalizeSlashesIfPath, resolveConfiguredPath, setCommandPromptLimitState } from './utils/execUtils';
+import { ensureTerminalStickyScrollDisabled, executeTask, TaskLaunchDeclined, getOutputChannel, getSubstitutedShellName, getTerminalDefaultProfile, normalizeSlashesIfPath, resolveConfiguredPath, setCommandPromptLimitState } from './utils/execUtils';
 import { checkEnvFile, checkHostTools, cleanupDownloadDir, createLocalVenv, download, forceInstallHostTools, HostToolsPythonOptions, installVenv, runInstallHostTools, runPanelDebugToolsInstall, setDefaultSettings, installOpenOcdRunnerSilently, reportInstallError } from './utils/installUtils';
 import { probeHomebrew } from './utils/hostToolsStatusUtils';
 import { verifyHostTools } from './utils/hostToolsVerify';
@@ -61,7 +61,8 @@ import { changeToolchainQuickStep } from "./quicksteps/changeToolchainQuickStep"
 import { changeIntellisenseQuickStep } from "./quicksteps/changeIntellisenseQuickStep";
 import { pickApplicationQuickStep } from './quicksteps/pickApplicationQuickStep';
 import { pickBuildConfigQuickStep } from './quicksteps/pickBuildConfigQuickStep';
-import { WestWorkspaceApplicationTreeItem, WestWorkspaceDataProvider, WestWorkspaceEnvTreeItem, WestWorkspaceEnvValueTreeItem, WestWorkspaceTreeItem } from './providers/WestWorkspaceDataProvider';
+import { WestWorkspaceApplicationTreeItem, WestWorkspaceDataProvider, WestWorkspaceEnvTreeItem, WestWorkspaceEnvValueTreeItem, WestWorkspaceNotOpenTreeItem, WestWorkspaceTreeItem } from './providers/WestWorkspaceDataProvider';
+import { forgetWestWorkspace, getKnownWestWorkspacePathsNotOpen, rememberWestWorkspacesInUse } from './utils/zephyr/knownWestWorkspaces';
 import { ZephyrApplicationDataProvider, ZephyrApplicationEnvTreeItem, ZephyrApplicationEnvValueTreeItem, ZephyrApplicationTreeItem, ZephyrApplicationWestWorkspaceTreeItem, ZephyrCodeExplorerEntryTreeItem, ZephyrCodeExplorerTreeItem, ZephyrConfigBoardTreeItem, ZephyrConfigDefaultRunnerTreeItem, ZephyrConfigCustomArgsTreeItem, ZephyrConfigEnvTreeItem, ZephyrConfigEnvValueTreeItem, ZephyrConfigTreeItem, ZephyrConfigWestFlagsDTreeItem, ZephyrConfigWestFlagsDValueTreeItem } from './providers/ZephyrApplicationProvider';
 import { ToolchainInstallationsDataProvider, ToolchainInstallationTreeItem } from "./providers/ToolchainInstallationsDataProvider";
 import { ZephyrManagersCommandProvider, ZephyrShortcutCommandProvider } from './providers/ZephyrShortcutCommandProvider';
@@ -452,6 +453,12 @@ export function activate(context: vscode.ExtensionContext) {
 
 	const westWorkspaceProvider = new WestWorkspaceDataProvider();
 	vscode.window.registerTreeDataProvider('zephyr-workbench-west-workspace', westWorkspaceProvider);
+	// Keep the west workspaces of this window in the machine's list, so a window
+	// opened on an application folder alone still lists them.
+	const rememberWestWorkspaces = () => rememberWestWorkspacesInUse()
+		.then(() => westWorkspaceProvider.refresh())
+		.catch(error => getOutputChannel().appendLine(`[Zephyr Workbench] Cannot save the known west workspaces: ${error instanceof Error ? error.message : String(error)}`));
+	void rememberWestWorkspaces();
 
 	const zephyrAppProvider = new ZephyrApplicationDataProvider();
 	// createTreeView (not registerTreeDataProvider) so we retain a handle for
@@ -2092,9 +2099,27 @@ export function activate(context: vscode.ExtensionContext) {
 							unregister: removeWorkspaceFolder,
 							remove: deleteFolder,
 						});
+						await forgetWestWorkspace(node.westWorkspace.rootUri.fsPath);
 					}
 					);
 				}
+			}
+		})
+	);
+
+	context.subscriptions.push(
+		vscode.commands.registerCommand("zephyr-workbench-west-workspace.add-to-window", async (node: WestWorkspaceNotOpenTreeItem) => {
+			if (node?.workspacePath && !await addWorkspaceFolder(node.workspacePath)) {
+				vscode.window.showErrorMessage(`Cannot add ${node.workspacePath} to the window.`);
+			}
+		})
+	);
+
+	context.subscriptions.push(
+		vscode.commands.registerCommand("zephyr-workbench-west-workspace.forget", async (node: WestWorkspaceNotOpenTreeItem) => {
+			if (node?.workspacePath) {
+				await forgetWestWorkspace(node.workspacePath);
+				westWorkspaceProvider.refresh();
 			}
 		})
 	);
@@ -3715,6 +3740,20 @@ export function activate(context: vscode.ExtensionContext) {
 	context.subscriptions.push(
 		vscode.commands.registerCommand("zephyr-workbench-app-explorer.open-wizard", async () => {
 			if (getWestWorkspaces().length === 0) {
+				const knownWorkspaces = getKnownWestWorkspacePathsNotOpen().filter(WestWorkspace.isWestWorkspacePath);
+				if (knownWorkspaces.length > 0) {
+					// Known on this machine but not open here: add one, then
+					// the user opens the wizard again (adding a folder can
+					// restart the extensions).
+					const picked = await vscode.window.showQuickPick(
+						knownWorkspaces.map(workspacePath => ({ label: path.basename(workspacePath), description: workspacePath })),
+						{ title: 'No west workspace in this window', placeHolder: 'Add a known west workspace to the window, then add the application again' },
+					);
+					if (picked && !await addWorkspaceFolder(picked.description)) {
+						vscode.window.showErrorMessage(`Cannot add ${picked.description} to the window.`);
+					}
+					return;
+				}
 				const initWorkspaceItem = 'Initialize Workspace';
 				const choice = await vscode.window.showErrorMessage("No west workspace found. Please initialize a workspace first.", initWorkspaceItem);
 				if (choice === initWorkspaceItem) {
@@ -4116,6 +4155,7 @@ export function activate(context: vscode.ExtensionContext) {
 			requestAppRefresh();
 			//zephyrModuleProvider.refresh();
 			westWorkspaceProvider.refresh();
+			void rememberWestWorkspaces();
 		})
 	);
 
@@ -4131,6 +4171,9 @@ export function activate(context: vscode.ExtensionContext) {
 		vscode.workspace.onDidChangeConfiguration(async (event) => {
 			if (event.affectsConfiguration('tasks')) {
 				requestAppRefresh();
+			}
+			if (event.affectsConfiguration(`${ZEPHYR_WORKBENCH_SETTING_SECTION_KEY}.${ZEPHYR_WORKBENCH_LIST_WEST_WORKSPACES_SETTING_KEY}`)) {
+				westWorkspaceProvider.refresh();
 			}
 
 			if (event.affectsConfiguration(ZEPHYR_WORKBENCH_LIST_SDKS_SETTING_KEY)) {

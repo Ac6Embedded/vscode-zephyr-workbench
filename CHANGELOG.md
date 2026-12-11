@@ -15,6 +15,10 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 - With the OpenOCD runner, the debug server no longer gets `--config openocd.cfg`. That argument replaced the board's own OpenOCD config: boards that set `--config` in their runners.yaml stopped on "Can't find openocd.cfg", and west could not start for boards without a `support` folder. The gdb.cfg that stops OpenOCD when the debugger detaches is now passed with `--cmd-pre-init`. Launch configurations written by an earlier version are brought to this form when a debug session starts, without applying them again.
 - A `--config` added to the OpenOCD arguments in the Debug Manager now replaces the board's config instead of being added to it, as with plain `west debugserver`. To keep the board's `support/openocd.cfg` and add a file of your own, also add `--config openocd.cfg`, or load your file with `--cmd-pre-init "source {<file>}"`.
 
+### West Workspace
+- West workspaces are remembered on this machine, in the `zephyr-workbench.listWestWorkspaces` user setting, and every window lists them in the West Workspaces view. Before, a west workspace was only kept in the window it was added to: opening an application folder on its own (Open Recent, `code <folder>`) showed no west workspace, and Add Application said "No west workspace found".
+- A known west workspace that is not open in the window shows as "not in this window", with Add to Window and Remove from List. Add Application offers to add one when the window has none. The west workspaces open in a window, and the ones its freestanding applications are linked to, are added to the list automatically.
+
 ## [4.3.8]
 
 ### pyOCD Manager
