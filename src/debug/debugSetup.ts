@@ -245,16 +245,11 @@ async function buildCortexEntry(
   let serverPath = typeof input.runnerPath === 'string' ? input.runnerPath.trim() : '';
   let stm32CubeProgrammerDir: string | undefined;
   if (nativeServer === 'stlink') {
-    const stlinkRunner = new StlinkGdbserver();
-    try {
-      await stlinkRunner.loadInternalArgs();
-    } catch {
-      // CubeCLT probing is best effort; cortex-debug falls back to its settings.
-    }
+    const cubeClt = StlinkGdbserver.findNativeServerPaths();
     if (!serverPath) {
-      serverPath = stlinkRunner.serverPath ?? '';
+      serverPath = cubeClt.serverPath ?? '';
     }
-    stm32CubeProgrammerDir = stlinkRunner.findCubeCltFile('STM32CubeProgrammer', 'bin');
+    stm32CubeProgrammerDir = cubeClt.stm32CubeProgrammerDir;
   }
   const entry = buildCortexNativeLaunchConfig({
     name,

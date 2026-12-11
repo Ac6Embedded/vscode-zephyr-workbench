@@ -4,6 +4,7 @@ import { ZEPHYR_WORKBENCH_SETTING_SECTION_KEY } from "../../constants";
 import { captureCommand } from '../../utils/execUtils';
 import { DEFAULT_VERSION_PROBE_TIMEOUT_MS, detectRunnerVersion } from '../../utils/debugTools/debugToolVersionUtils';
 import { tokenizeArgs, unquoteToken } from '../../utils/argsTokenizer';
+import { isMissingToolPath } from '../../utils/debugTools/debugToolPathUtils';
 
 export const ZEPHYR_WORKBENCH_DEBUG_PATH_SETTING_KEY = 'pathExec';
 
@@ -158,6 +159,24 @@ export class WestRunner {
    */
   refreshStoredArgs(args: string, _relativeBuildDir?: string): string {
     return args;
+  }
+
+  /**
+   * Leave out of `debugServerArgs` a runner path (`--gdbserver <path>`, `--pyocd <path>`, ...)
+   * that no longer exists, as after the tool was updated into another folder. West then finds
+   * the tool as it does when the Runner Path field is empty. Returns the args unchanged, with
+   * no `missingPath`, when the path exists or is not an absolute path.
+   */
+  withoutMissingServerPath(args: string): { args: string; missingPath?: string } {
+    const tokens = WestRunner.tokenizeArgs(args);
+    const serverPathFlags = new Set(this.getServerPathFlags());
+    const index = tokens.findIndex((tok, i) => serverPathFlags.has(tok) && isMissingToolPath(tokens[i + 1]));
+    if (index < 0) {
+      return { args };
+    }
+    const missingPath = WestRunner.unquote(tokens[index + 1]);
+    tokens.splice(index, 2);
+    return { args: tokens.join(' '), missingPath };
   }
 
   /**
