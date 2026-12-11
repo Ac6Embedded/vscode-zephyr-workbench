@@ -14,6 +14,7 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 ### Debug Manager
 - With the OpenOCD runner, the debug server no longer gets `--config openocd.cfg`. That argument replaced the board's own OpenOCD config: boards that set `--config` in their runners.yaml stopped on "Can't find openocd.cfg", and west could not start for boards without a `support` folder. The gdb.cfg that stops OpenOCD when the debugger detaches is now passed with `--cmd-pre-init`. Launch configurations written by an earlier version are brought to this form when a debug session starts, without applying them again.
 - A `--config` added to the OpenOCD arguments in the Debug Manager now replaces the board's config instead of being added to it, as with plain `west debugserver`. To keep the board's `support/openocd.cfg` and add a file of your own, also add `--config openocd.cfg`, or load your file with `--cmd-pre-init "source {<file>}"`.
+- A debug session no longer fails because a tool was updated into another folder after Apply, as with a new STM32CubeCLT or J-Link version. When the session starts, a tool path of the launch configuration that no longer exists is replaced: the ST-LINK GDB server, STM32CubeProgrammer folder and SVD file by the same ones in the STM32CubeCLT installed now, and a runner path by none, so the tool is found as when the Runner Path field is empty. The Debug Server output says which path was replaced. launch.json is not changed.
 
 ## [4.3.8]
 

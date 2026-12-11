@@ -185,6 +185,39 @@ export class StlinkGdbserver extends WestRunner {
     return undefined;
   }
 
+  /**
+   * The file that a path inside an STM32CubeCLT folder names, in the STM32CubeCLT installed now:
+   * `/opt/st/STM32CubeCLT_1.18.0/STMicroelectronics_CMSIS_SVD/STM32U385.svd` gives the same SVD
+   * in the newest STM32CubeCLT that has it. Undefined when the path is not inside an
+   * STM32CubeCLT folder, or when no installed one has the file.
+   */
+  public findInInstalledCubeClt(storedPath: string): string | undefined {
+    const cubeCltRoot = this.getCubeCltRootFromDetectedPath(storedPath);
+    if (!cubeCltRoot) {
+      return undefined;
+    }
+    const relativeSegments = path.relative(cubeCltRoot, path.resolve(storedPath)).split(/[\\/]/).filter(Boolean);
+    return relativeSegments.length > 0 ? this.findCubeCltFile(...relativeSegments) : undefined;
+  }
+
+  /**
+   * The ST-LINK GDB server and the STM32CubeProgrammer folder of the newest STM32CubeCLT
+   * installed, as a native Cortex-Debug entry names them. Apply writes them, and the session
+   * start takes them again when the stored ones no longer exist. Empty when none is installed.
+   */
+  static findNativeServerPaths(): { serverPath?: string; stm32CubeProgrammerDir?: string } {
+    try {
+      const runner = new StlinkGdbserver();
+      return {
+        serverPath: runner.resolveCubeCltServerPath(),
+        stm32CubeProgrammerDir: runner.findCubeCltFile('STM32CubeProgrammer', 'bin'),
+      };
+    } catch {
+      // CubeCLT probing is best effort; cortex-debug falls back to its settings.
+      return {};
+    }
+  }
+
   private resolveCubeCltServerPath(): string | undefined {
     const directory = this.getLatestCubeCLTDirectory();
     if (!directory) {
