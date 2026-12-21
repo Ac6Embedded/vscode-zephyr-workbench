@@ -7,7 +7,7 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 ## [Unreleased]
 
 ### Applications
-- The Add Application wizard has an "Automatic" toolchain, selected by default when no Zephyr SDK is registered or detected. The application is set to the global SDK (`sdk: global`) and created at once. Then, in a notification that can be cancelled, Zephyr Workbench uses the global SDK compatible with the workspace's Zephyr, adds the board's GNU toolchain to it if missing, or else installs the minimal SDK of the version the Zephyr tree recommends with only that toolchain, globally in the home folder. A cancelled or failed download keeps the application.
+- The Add Application wizard has an "Automatic" toolchain, selected by default when no Zephyr SDK is registered or detected. The application's files are written at once, set to the global SDK (`sdk: global`). Then, in a notification that can be cancelled, Zephyr Workbench uses the global SDK compatible with the workspace's Zephyr, adds the board's GNU toolchain to it if missing, or else installs the minimal SDK of the version the Zephyr tree recommends with only that toolchain, globally in the home folder. The application is added to VS Code once this is done; a cancelled or failed download keeps it.
 
 ### Host Tools
 - New host tools installs go to the `.zephyr-workbench` folder of the home folder (`$VSCODE_PORTABLE/.zephyr-workbench` in portable mode), next to the MCP and Devicetree Manager data. Host tools that an earlier version installed in `.zinstaller` keep being used until they are reinstalled: Reinstall host tools installs them in `.zephyr-workbench` and leaves `.zinstaller` as it is.

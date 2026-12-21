@@ -94,7 +94,7 @@ import {
 	resolveWorkspaceApplicationPath,
 	setSelectedWorkspaceApplicationPath,
 } from './utils/zephyr/workspaceApplications';
-import { ApplicationCreationError, createApplication, CreatedApplication, sdkCompatibilityFor } from './utils/zephyr/applicationCreation';
+import { ApplicationCreationError, createApplication, sdkCompatibilityFor } from './utils/zephyr/applicationCreation';
 import { AutomaticSdkInstall, installAutomaticSdk } from './utils/zephyr/automaticSdk';
 import { ApplicationImportError, importApplication, importLocalApplication, IncompleteImportError } from './utils/zephyr/applicationImport';
 import { applyApplicationToolchain, setApplicationWestWorkspace } from './utils/zephyr/applicationToolchain';
@@ -3776,13 +3776,13 @@ export function activate(context: vscode.ExtensionContext) {
 
 			warnIfSdkIncompatible(westWorkspace, toolchainInstallation);
 
-			let created: CreatedApplication | undefined;
 			await withAppRefreshBatch(async () => {
 				await vscode.window.withProgress({
 					location: vscode.ProgressLocation.Notification,
 					title: "Adding application...",
 					cancellable: false,
 				}, async (progress, token) => {
+					let created;
 					try {
 						created = await createApplication({
 							westWorkspace,
@@ -3811,6 +3811,19 @@ export function activate(context: vscode.ExtensionContext) {
 						throw error;
 					}
 
+					// The Automatic toolchain downloads what the application still needs
+					// before its folder is added: adding a folder to a single-folder
+					// window restarts the extension host, which would stop the download.
+					if (automaticSdkInstall) {
+						CreateZephyrAppPanel.currentPanel?.dispose();
+						progress.report({ message: 'waiting for the Zephyr SDK' });
+						await installAutomaticSdk(context, automaticSdkInstall, {
+							appRoot: created.appRoot,
+							settingsFolder: created.settingsFolder,
+							intellisenseProvider,
+						}, () => toolchainInstallationsProvider.refresh());
+					}
+
 					if (created.kind === 'workspace') {
 						CreateZephyrAppPanel.currentPanel?.dispose();
 
@@ -3831,13 +3844,6 @@ export function activate(context: vscode.ExtensionContext) {
 				});
 			});
 
-			// The Automatic toolchain downloads what the new application still needs.
-			if (created && automaticSdkInstall) {
-				void installAutomaticSdk(context, automaticSdkInstall, created.appRoot, () => {
-					toolchainInstallationsProvider.refresh();
-					void CreateZephyrAppPanel.currentPanel?.refreshToolchains();
-				});
-			}
 		})
 	);
 

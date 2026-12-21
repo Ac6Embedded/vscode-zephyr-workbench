@@ -11,8 +11,8 @@ import * as vscode from 'vscode';
 import { GlobalZephyrSdkInstallation, PendingGlobalZephyrSdkInstallation, ZephyrSdkInstallation } from '../../models/ToolchainInstallations';
 import type { WestWorkspace } from '../../models/WestWorkspace';
 import type { ZephyrBoard } from '../../models/ZephyrBoard';
-import { applyIntelliSenseCompilerPath, isSelectedIntelliSenseApplication } from '../intellisense/intellisenseSync';
-import { getZephyrApplication } from '../utils';
+import { applyIntelliSenseCompilerPathToFolder } from '../intellisense/intellisenseSync';
+import type { IntelliSenseProviderId } from '../intellisense/providerAvailability';
 import { compareVersions } from '../versionUtils';
 import { refreshGlobalSdkDetection, resolveGlobalSdkForZephyr } from './globalSdkService';
 import { checkSdkCompatibility, listMatrixSdkVersions, readRecommendedSdkVersion, SdkCompatVerdict } from './sdkCompatUtils';
@@ -335,31 +335,41 @@ function describeAutomaticInstall(install: AutomaticSdkInstall): string {
     : `Installing the Zephyr SDK ${plan.version} (minimal) globally`;
 }
 
+/** The application an Automatic install completes. */
+export interface AutomaticSdkApplication {
+  appRoot: string;
+  /** The folder whose .vscode holds its settings, open in VS Code or not. */
+  settingsFolder: vscode.WorkspaceFolder;
+  intellisenseProvider: IntelliSenseProviderId;
+}
+
 /** Point the application's IntelliSense at the compiler of the SDK that just landed. */
-async function syncIntelliSenseWithSdk(appRoot: string, sdkPath: string, install: AutomaticSdkInstall): Promise<void> {
+async function syncIntelliSenseWithSdk(app: AutomaticSdkApplication, sdkPath: string, install: AutomaticSdkInstall): Promise<void> {
   if (install.toolchains.length === 0) {
     return;
   }
-  const project = await getZephyrApplication(appRoot);
-  if (!isSelectedIntelliSenseApplication(project)) {
-    return;
-  }
   const sdk = new ZephyrSdkInstallation(vscode.Uri.file(sdkPath));
-  await applyIntelliSenseCompilerPath(project, sdk.getCompilerPath(install.arch, install.socToolchainName));
+  await applyIntelliSenseCompilerPathToFolder(
+    app.settingsFolder,
+    app.intellisenseProvider,
+    sdk.getCompilerPath(install.arch, install.socToolchainName),
+  );
 }
 
 /**
  * Download what the application created with the Automatic toolchain still
  * needs, in a cancellable notification. The application is kept whatever
- * happens; `onSdkChanged` redraws the views that list SDKs.
+ * happens; `onSdkChanged` redraws the views that list SDKs. Run it before the
+ * application's folder is added to VS Code: adding a folder to a single-folder
+ * window restarts the extension host, which would stop the download.
  */
 export async function installAutomaticSdk(
   context: vscode.ExtensionContext,
   install: AutomaticSdkInstall,
-  appRoot: string,
+  app: AutomaticSdkApplication,
   onSdkChanged: () => void,
 ): Promise<void> {
-  const appName = path.basename(appRoot);
+  const appName = path.basename(app.appRoot);
   await vscode.window.withProgress({
     location: vscode.ProgressLocation.Notification,
     title: describeAutomaticInstall(install),
@@ -370,7 +380,7 @@ export async function installAutomaticSdk(
       await refreshGlobalSdkDetection();
       onSdkChanged();
       try {
-        await syncIntelliSenseWithSdk(appRoot, sdkPath, install);
+        await syncIntelliSenseWithSdk(app, sdkPath, install);
       } catch {
         // IntelliSense picks the compiler up at the first build anyway.
       }
