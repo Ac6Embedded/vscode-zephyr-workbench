@@ -34,6 +34,7 @@ import {
 } from './rustToolchainUtils';
 import { FoundRustup, installRustToolchainViaRustup } from './rustupUtils';
 import { extractSDK, generateSdkUrls, mapToolchainIdToPackage, registerZephyrSDK } from './sdkUtils';
+import { runSdkSetup, runWestSdkInstall, WestSdkInstallOptions } from './westSdkRunner';
 
 /** Where an install tells how it goes. vscode.Progress fits as is. */
 export interface ToolchainInstallReporter {
@@ -383,6 +384,86 @@ export function globalSdkComponents(sdkType: string, toolchains: readonly string
 export async function findGlobalSdkOfVersion(version: string): Promise<GlobalZephyrSdkInstallation | undefined> {
   const detected = await refreshGlobalSdkDetection();
   return detected.find(sdk => sdk.version.trim() === version);
+}
+
+export interface GlobalSdkInstallRequest {
+  /** SDK version, without a leading v. */
+  version: string;
+  /** West sdk install -b: the SDK lands in <installBase>/zephyr-sdk-<version>. */
+  installBase: string;
+  /** 'full' or 'minimal'. */
+  sdkType: string;
+  /** GNU toolchains of a minimal SDK, friendly (arm) or package (arm-zephyr-eabi) names. */
+  toolchains: readonly string[];
+  llvm: boolean;
+  /** Install the SDK host tools too. */
+  hostTools: boolean;
+}
+
+/** What a global SDK install will run: west sdk install, or the setup script of the SDK of this version already there. */
+export interface GlobalSdkInstallPlan {
+  version: string;
+  components: ReturnType<typeof globalSdkComponents>;
+  llvm: boolean;
+  hostTools: boolean;
+  /** The SDK of this version already globally discoverable: its setup script adds the components. */
+  existingPath?: string;
+  /** Where the SDK is, or will be. */
+  sdkPath: string;
+  /** What west sdk install gets when there is no such SDK. */
+  westOptions: WestSdkInstallOptions;
+}
+
+/**
+ * Plan a global Zephyr SDK install the way the Add Toolchain wizard does: like
+ * west sdk install, an SDK of this version found globally is reused.
+ */
+export async function planGlobalSdkInstall(request: GlobalSdkInstallRequest): Promise<GlobalSdkInstallPlan> {
+  const { version, installBase, llvm, hostTools } = request;
+  const components = globalSdkComponents(request.sdkType, request.toolchains);
+  const existingPath = (await findGlobalSdkOfVersion(version))?.rootUri.fsPath;
+  return {
+    version,
+    components,
+    llvm,
+    hostTools,
+    existingPath,
+    sdkPath: existingPath ?? path.join(installBase, `zephyr-sdk-${version}`),
+    westOptions: {
+      version,
+      installBase,
+      gnuToolchains: components.gnuToolchains,
+      noGnuToolchains: components.noGnuToolchains,
+      llvm,
+      noHostTools: !hostTools,
+    },
+  };
+}
+
+/**
+ * Run a planned global SDK install. Returns the SDK root; throws
+ * WestSdkInstallError, of kind 'cancelled' once `token` is cancelled.
+ */
+export async function runGlobalSdkInstall(
+  context: vscode.ExtensionContext,
+  plan: GlobalSdkInstallPlan,
+  progress?: vscode.Progress<{ message?: string; increment?: number }>,
+  token?: vscode.CancellationToken,
+  onOutput?: (text: string) => void,
+): Promise<string> {
+  if (plan.existingPath) {
+    await runSdkSetup(plan.existingPath, {
+      gnuToolchains: plan.components.setupGnuToolchains,
+      llvm: plan.llvm,
+      hostTools: plan.hostTools,
+    }, onOutput, token);
+    return plan.existingPath;
+  }
+  const installBase = plan.westOptions.installBase;
+  if (installBase) {
+    fs.mkdirSync(installBase, { recursive: true });
+  }
+  return (await runWestSdkInstall(context, plan.westOptions, progress, token, onOutput)).sdkPath;
 }
 
 /** Add GNU toolchains (friendly or package ids) to an installed Zephyr SDK. Returns the ids handled. */

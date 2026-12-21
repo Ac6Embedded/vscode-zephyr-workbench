@@ -20,11 +20,11 @@ import {
   generateSdkUrls, getSdkHostTarget, isSdkV1OrLater, isWritableLocation, mapToolchainIdToPackage,
 } from '../../../utils/zephyr/sdkUtils';
 import {
-  addGnuToolchainsToSdk, downloadRustLlvm, findGlobalSdkOfVersion, globalSdkComponents, installArmGnuToolchain,
-  installLlvmIntoSdk, installRustupToolchain, installSdkToLocation, installStandaloneRustToolchain, planRustLlvm,
-  RustLlvmPlan, rustCToolchainLinkError, sdkLlvmUrl,
+  addGnuToolchainsToSdk, downloadRustLlvm, installArmGnuToolchain,
+  installLlvmIntoSdk, installRustupToolchain, installSdkToLocation, installStandaloneRustToolchain, planGlobalSdkInstall, planRustLlvm,
+  runGlobalSdkInstall, RustLlvmPlan, rustCToolchainLinkError, sdkLlvmUrl,
 } from '../../../utils/zephyr/toolchainInstall';
-import { buildWestSdkInstallArgs, canRunWestSdk, runSdkSetup, runWestSdkInstall } from '../../../utils/zephyr/westSdkRunner';
+import { buildWestSdkInstallArgs, canRunWestSdk } from '../../../utils/zephyr/westSdkRunner';
 import { normalizeForCompare } from '../../core/argSafety';
 import {
   assertArmGnuVersion, assertDownloadUrl, assertFolderName, assertReleaseNumber, assertRustTarget, assertSdkToolchainId,
@@ -249,26 +249,21 @@ async function planSdkGlobal(args: Record<string, unknown>): Promise<Planned> {
       hint: 'Call check_environment: west comes with the host tools, which the user installs from Zephyr Workbench.',
     });
   }
-  const components = globalSdkComponents(sdkType, toolchains);
   // Like west sdk install, an SDK of this version found globally is reused:
   // its setup script adds the components.
-  const existing = await findGlobalSdkOfVersion(version);
-  const existingPath = existing?.rootUri.fsPath;
+  const install = await planGlobalSdkInstall({ version, installBase: base, sdkType, toolchains, llvm, hostTools: false });
+  const existingPath = install.existingPath;
   if (existingPath && !isWritableLocation(existingPath)) {
     throw permissionDenied(existingPath);
   }
-  const westOptions = {
-    version, installBase: base, gnuToolchains: components.gnuToolchains,
-    noGnuToolchains: components.noGnuToolchains, llvm, noHostTools: true,
-  };
-  const target = existingPath ?? path.join(base, `zephyr-sdk-${version}`);
+  const target = install.sdkPath;
   const report = {
     family: 'zephyr_sdk', destination: 'global', version, sdk_type: sdkType,
     ...(sdkType === 'minimal' ? { toolchains, llvm } : {}),
     install_path: target,
     ...(existingPath
       ? { reuses_existing: existingPath, command: `setup script of ${existingPath}` }
-      : { install_base: base, command: ['west', ...buildWestSdkInstallArgs(westOptions)].join(' ') }),
+      : { install_base: base, command: ['west', ...buildWestSdkInstallArgs(install.westOptions)].join(' ') }),
     host_tools: false,
     downloads_from: 'github.com/zephyrproject-rtos/sdk-ng releases',
   };
@@ -287,13 +282,8 @@ async function planSdkGlobal(args: Record<string, unknown>): Promise<Planned> {
       // west downloads the SDK itself, from the official releases only: no
       // alternate API URL or token is ever passed.
       run: async ({ ictx, log }) => {
-        if (existingPath) {
-          await runSdkSetup(existingPath, { gnuToolchains: components.setupGnuToolchains, llvm, hostTools: false }, log, ictx.token);
-          return { ...report, installed_path: existingPath, ...installedSdkContent(existingPath) };
-        }
-        fs.mkdirSync(base, { recursive: true });
-        const result = await runWestSdkInstall(ictx.context, westOptions, undefined, ictx.token, log);
-        return { ...report, installed_path: result.sdkPath, ...installedSdkContent(result.sdkPath) };
+        const installedPath = await runGlobalSdkInstall(ictx.context, install, undefined, ictx.token, log);
+        return { ...report, installed_path: installedPath, ...installedSdkContent(installedPath) };
       },
       next: view => view.status === 'succeeded'
         ? `Zephyr SDK ${version} is installed globally; the Zephyr build system finds it by itself. Select it for an application with configure (target "app", action "update", toolchain {"family": "global_sdk"}).`

@@ -67,8 +67,8 @@ import { ToolchainInstallationsDataProvider, ToolchainInstallationTreeItem } fro
 import { ZephyrManagersCommandProvider, ZephyrShortcutCommandProvider } from './providers/ZephyrShortcutCommandProvider';
 import { extractSDK, registerZephyrSDK, registerIARToolchain, unregisterIARToolchain, getMinimalToolchainsForVersion, friendlyToolchainId, isSdkV1OrLater, normalizeIarToolchainRoot } from './utils/zephyr/sdkUtils';
 import { getGlobalSdkSources, refreshGlobalSdkDetection } from './utils/zephyr/globalSdkService';
-import { runSdkSetup, runWestSdkInstall, WestSdkInstallError } from './utils/zephyr/westSdkRunner';
-import { addGnuToolchainsToSdk, downloadRustLlvm, findGlobalSdkOfVersion, globalSdkComponents, installArmGnuToolchain, installLlvmIntoSdk, installRustupToolchain, installSdkToLocation, installStandaloneRustToolchain, planRustLlvm, rustCToolchainLinkError, sdkLlvmUrl, ToolchainInstallContext } from './utils/zephyr/toolchainInstall';
+import { WestSdkInstallError } from './utils/zephyr/westSdkRunner';
+import { addGnuToolchainsToSdk, downloadRustLlvm, installArmGnuToolchain, installLlvmIntoSdk, installRustupToolchain, installSdkToLocation, installStandaloneRustToolchain, planGlobalSdkInstall, planRustLlvm, runGlobalSdkInstall, rustCToolchainLinkError, sdkLlvmUrl, ToolchainInstallContext } from './utils/zephyr/toolchainInstall';
 import { deleteArmGnuToolchainFiles, deleteRustToolchainFiles, deleteZephyrSdkFiles, registeredRustToolchainEntry, unregisterZephyrSdk } from './utils/zephyr/toolchainRemoval';
 import os from 'os';
 import { showSdkCompatWarning } from './utils/zephyr/sdkCompatUtils';
@@ -94,7 +94,8 @@ import {
 	resolveWorkspaceApplicationPath,
 	setSelectedWorkspaceApplicationPath,
 } from './utils/zephyr/workspaceApplications';
-import { ApplicationCreationError, createApplication, sdkCompatibilityFor } from './utils/zephyr/applicationCreation';
+import { ApplicationCreationError, createApplication, CreatedApplication, sdkCompatibilityFor } from './utils/zephyr/applicationCreation';
+import { AutomaticSdkInstall, installAutomaticSdk } from './utils/zephyr/automaticSdk';
 import { ApplicationImportError, importApplication, importLocalApplication, IncompleteImportError } from './utils/zephyr/applicationImport';
 import { applyApplicationToolchain, setApplicationWestWorkspace } from './utils/zephyr/applicationToolchain';
 import {
@@ -2957,26 +2958,27 @@ export function activate(context: vscode.ExtensionContext) {
 			const selectedToolchains: string[] = typeof listToolchains === 'string'
 				? listToolchains.split(' ').filter((toolchain: string) => toolchain.length > 0)
 				: (Array.isArray(listToolchains) ? listToolchains : []);
-			const components = globalSdkComponents(sdkType, selectedToolchains);
-
 			// An SDK of this version that is already globally discoverable is reused
 			// (like west sdk install does): its setup script still runs with the
 			// requested components, downloading any missing toolchains into it.
-			const existing = await findGlobalSdkOfVersion(version);
-			if (existing) {
+			const plan = await planGlobalSdkInstall({
+				version,
+				installBase,
+				sdkType,
+				toolchains: selectedToolchains,
+				llvm: !!includeLlvm,
+				hostTools: true,
+			});
+			if (plan.existingPath) {
 				await vscode.window.withProgress({
 					location: vscode.ProgressLocation.Notification,
 					title: `Zephyr SDK ${version} is already installed globally: adding the selected components`,
 					cancellable: false,
 				}, async () => {
 					try {
-						await runSdkSetup(existing.rootUri.fsPath, {
-							gnuToolchains: components.setupGnuToolchains,
-							llvm: !!includeLlvm,
-							hostTools: true,
-						});
+						await runGlobalSdkInstall(context, plan);
 						vscode.window.showInformationMessage(
-							`Zephyr SDK ${version} was already installed globally at ${existing.rootUri.fsPath}. The selected components were installed into it.`
+							`Zephyr SDK ${version} was already installed globally at ${plan.existingPath}. The selected components were installed into it.`
 						);
 					} catch (e: any) {
 						const message = e instanceof Error ? e.message : String(e);
@@ -2995,18 +2997,12 @@ export function activate(context: vscode.ExtensionContext) {
 				cancellable: true,
 			}, async (progress, token) => {
 				try {
-					const result = await runWestSdkInstall(context, {
-						version,
-						installBase,
-						gnuToolchains: components.gnuToolchains,
-						noGnuToolchains: components.noGnuToolchains,
-						llvm: !!includeLlvm,
-					}, progress, token);
+					const sdkPath = await runGlobalSdkInstall(context, plan, progress, token);
 					await refreshGlobalSdkDetection();
 					toolchainInstallationsProvider.refresh();
 					void CreateZephyrAppPanel.currentPanel?.refreshToolchains();
 					vscode.window.showInformationMessage(
-						`Zephyr SDK ${version} installed globally at ${result.sdkPath}. The Zephyr build system discovers it automatically.`
+						`Zephyr SDK ${version} installed globally at ${sdkPath}. The Zephyr build system discovers it automatically.`
 					);
 				} catch (e: any) {
 					if (e instanceof WestSdkInstallError && e.kind === 'cancelled') {
@@ -3731,7 +3727,7 @@ export function activate(context: vscode.ExtensionContext) {
 	);
 
 	context.subscriptions.push(
-		vscode.commands.registerCommand("zephyr-workbench-app-explorer.create-app", async (westWorkspace, zephyrSample, zephyrBoard, projectLoc = '', projectName = '', toolchainInstallation, venvMode = 'global', debugPreset = false, toolchainVariant = 'zephyr', settingsPathMode = 'relative', applicationType = 'freestanding', intellisenseProvider = 'cpptools') => {
+		vscode.commands.registerCommand("zephyr-workbench-app-explorer.create-app", async (westWorkspace, zephyrSample, zephyrBoard, projectLoc = '', projectName = '', toolchainInstallation, venvMode = 'global', debugPreset = false, toolchainVariant = 'zephyr', settingsPathMode = 'relative', applicationType = 'freestanding', intellisenseProvider = 'cpptools', automaticSdkInstall?: AutomaticSdkInstall) => {
 			if (!westWorkspace) {
 				vscode.window.showErrorMessage('Missing west workspace, please select a west workspace');
 				return;
@@ -3780,13 +3776,13 @@ export function activate(context: vscode.ExtensionContext) {
 
 			warnIfSdkIncompatible(westWorkspace, toolchainInstallation);
 
+			let created: CreatedApplication | undefined;
 			await withAppRefreshBatch(async () => {
 				await vscode.window.withProgress({
 					location: vscode.ProgressLocation.Notification,
 					title: "Adding application...",
 					cancellable: false,
 				}, async (progress, token) => {
-					let created;
 					try {
 						created = await createApplication({
 							westWorkspace,
@@ -3834,6 +3830,14 @@ export function activate(context: vscode.ExtensionContext) {
 					requestAppRefresh();
 				});
 			});
+
+			// The Automatic toolchain downloads what the new application still needs.
+			if (created && automaticSdkInstall) {
+				void installAutomaticSdk(context, automaticSdkInstall, created.appRoot, () => {
+					toolchainInstallationsProvider.refresh();
+					void CreateZephyrAppPanel.currentPanel?.refreshToolchains();
+				});
+			}
 		})
 	);
 

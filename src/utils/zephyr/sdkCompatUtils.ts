@@ -55,6 +55,11 @@ function readFirstLine(filePath: string): string | undefined {
   }
 }
 
+/** The SDK version the Zephyr tree recommends: ${ZEPHYR_BASE}/SDK_VERSION (Zephyr 3.6 and later). */
+export function readRecommendedSdkVersion(zephyrBasePath: string): string | undefined {
+  return readFirstLine(path.join(zephyrBasePath, 'SDK_VERSION'));
+}
+
 /** Parse "KEY = value" lines of ${ZEPHYR_BASE}/VERSION into "major.minor.patch". */
 function readZephyrVersion(zephyrBasePath: string): string | undefined {
   let content: string;
@@ -152,6 +157,11 @@ function matrixVerdict(sdkVersion: string, zephyrVersion: string): 'compatible' 
   }
 }
 
+/** The SDK releases the bundled compatibility matrix knows, as listed there (newest first). */
+export function listMatrixSdkVersions(): string[] {
+  return [...(loadMatrix()?.rows.keys() ?? [])];
+}
+
 function sdkVersionParts(version: string): number[] {
   return version.trim().split('.').map(seg => parseInt(seg, 10));
 }
@@ -183,7 +193,7 @@ export function checkSdkCompatibility(sdkVersion: string | undefined, zephyrBase
   }
 
   const zephyrVersion = readZephyrVersion(zephyrBasePath);
-  const recommendedSdk = readFirstLine(path.join(zephyrBasePath, 'SDK_VERSION'));
+  const recommendedSdk = readRecommendedSdkVersion(zephyrBasePath);
   let verdict: SdkCompatVerdict = { status: 'unknown', zephyrVersion, recommendedSdk };
 
   // The curated matrix wins whenever it covers the pair (see module header:

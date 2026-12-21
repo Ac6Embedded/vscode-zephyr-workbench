@@ -91,9 +91,20 @@ export class ZephyrSdkInstallation {
   version!: string;
   gnuToolchainIds!: string[];
 
+  /**
+   * `known` describes an SDK that is not on disk yet (one about to be
+   * installed): its version and toolchains are taken from it instead of the
+   * SDK's own files.
+   */
   constructor(
-    public rootUri: vscode.Uri
+    public rootUri: vscode.Uri,
+    known?: { version: string; gnuToolchainIds: string[] },
   ) {
+    if (known) {
+      this.version = known.version;
+      this.gnuToolchainIds = [...known.gnuToolchainIds];
+      return;
+    }
     this.parseVersion();
     this.parseGnuToolchains();
   }
@@ -285,6 +296,22 @@ export class ZephyrSdkInstallation {
  * store the 'global' sentinel instead of the path where appropriate.
  */
 export class GlobalZephyrSdkInstallation extends ZephyrSdkInstallation {
+}
+
+/**
+ * The global Zephyr SDK the Automatic toolchain is about to install, for the
+ * application created before the download ends. It is stored as 'global' like
+ * any global SDK; it has no compiler yet, so IntelliSense gets one only once
+ * the SDK is there.
+ */
+export class PendingGlobalZephyrSdkInstallation extends GlobalZephyrSdkInstallation {
+  constructor(rootUri: vscode.Uri, version: string, gnuToolchainIds: string[]) {
+    super(rootUri, { version, gnuToolchainIds });
+  }
+
+  public override getCompilerPath(): string {
+    return '';
+  }
 }
 
 export class IarToolchainInstallation {
