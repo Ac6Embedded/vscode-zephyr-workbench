@@ -15,6 +15,9 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 - With the OpenOCD runner, the debug server no longer gets `--config openocd.cfg`. That argument replaced the board's own OpenOCD config: boards that set `--config` in their runners.yaml stopped on "Can't find openocd.cfg", and west could not start for boards without a `support` folder. The gdb.cfg that stops OpenOCD when the debugger detaches is now passed with `--cmd-pre-init`. Launch configurations written by an earlier version are brought to this form when a debug session starts, without applying them again.
 - A `--config` added to the OpenOCD arguments in the Debug Manager now replaces the board's config instead of being added to it, as with plain `west debugserver`. To keep the board's `support/openocd.cfg` and add a file of your own, also add `--config openocd.cfg`, or load your file with `--cmd-pre-init "source {<file>}"`.
 
+### Toolchain
+- The Arm GNU Toolchain can be installed on Linux arm64 (aarch64) computers, from the Add Toolchain wizard and with the manage_toolchain tool.
+
 ## [4.3.8]
 
 ### pyOCD Manager
