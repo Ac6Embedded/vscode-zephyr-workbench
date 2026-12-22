@@ -4,6 +4,7 @@ import {
   buildArmGnuDownloadCatalog,
   buildArmGnuDownloadUrl,
   filterArmGnuCatalogForHost,
+  getArmGnuHostTarget,
 } from '../../utils/zephyr/armGnuToolchainUtils';
 
 const REGISTRY = 'https://gitlab.arm.com/api/v4/projects/10698/packages/generic/gnu-toolchain';
@@ -45,6 +46,7 @@ describe('buildArmGnuDownloadCatalog', () => {
         ['15.2.rel1', 'darwin-arm64', 'arm-none-eabi', 'arm-gnu-toolchain-15.2.rel1-darwin-arm64-arm-none-eabi.tar.xz'],
         ['15.2.rel1', 'x86_64', 'aarch64-none-elf', 'arm-gnu-toolchain-15.2.rel1-x86_64-aarch64-none-elf.tar.xz'],
         ['15.2.rel1', 'mingw-w64-x86_64', 'arm-none-eabi', 'arm-gnu-toolchain-15.2.rel1-mingw-w64-x86_64-arm-none-eabi.zip'],
+        ['15.2.rel1', 'aarch64', 'arm-none-eabi', 'arm-gnu-toolchain-15.2.rel1-aarch64-arm-none-eabi.tar.xz'],
         ['14.2.rel1', 'darwin-arm64', 'arm-none-eabi', 'arm-gnu-toolchain-14.2.rel1-darwin-arm64-arm-none-eabi.tar.xz'],
       ],
     );
@@ -95,6 +97,26 @@ describe('buildArmGnuDownloadCatalog', () => {
       catalog.releases.map(release => release.version),
       ['12.3.rel1', '12.2.rel1', '12.2.mpacbti-rel1', '12.2.mpacbti-bet1'],
     );
+  });
+});
+
+describe('getArmGnuHostTarget', () => {
+  it('names each host as Arm does in its archives', () => {
+    const hosts: Array<[NodeJS.Platform, string, string | undefined, string | undefined]> = [
+      ['linux', 'x64', 'x86_64', 'tar.xz'],
+      ['linux', 'arm64', 'aarch64', 'tar.xz'],
+      ['win32', 'x64', 'mingw-w64-x86_64', 'zip'],
+      ['darwin', 'arm64', 'darwin-arm64', 'tar.xz'],
+      // Hosts the toolchain is not offered for.
+      ['darwin', 'x64', undefined, undefined],
+      ['win32', 'arm64', undefined, undefined],
+      ['linux', 'arm', undefined, undefined],
+    ];
+
+    for (const [platform, arch, id, archiveExt] of hosts) {
+      const host = getArmGnuHostTarget(platform, arch);
+      assert.deepEqual([host?.id, host?.archiveExt], [id, archiveExt], `${platform} ${arch}`);
+    }
   });
 });
 

@@ -5,8 +5,9 @@ import {
   ZEPHYR_WORKBENCH_SETTING_SECTION_KEY,
 } from '../../constants';
 import { ArmGnuBareMetalTargetTriple } from '../../models/ToolchainInstallations';
+import { getHostTarget, HostTarget } from '../hostTarget';
 
-export type ArmGnuDownloadHostId = 'mingw-w64-x86_64' | 'x86_64' | 'darwin-arm64';
+export type ArmGnuDownloadHostId = 'mingw-w64-x86_64' | 'x86_64' | 'aarch64' | 'darwin-arm64';
 
 export interface ArmGnuDownloadRelease {
   version: string;
@@ -43,7 +44,7 @@ export interface RegisteredArmGnuToolchain {
   hostId?: ArmGnuDownloadHostId;
 }
 
-type ArmGnuHostTarget = {
+type ArmGnuHostTarget = HostTarget & {
   id: ArmGnuDownloadHostId;
   label: string;
   archiveExt: 'zip' | 'tar.xz';
@@ -61,48 +62,42 @@ const ARM_GNU_TARGET_TRIPLES: ArmGnuBareMetalTargetTriple[] = ['arm-none-eabi', 
 
 const ARM_GNU_SUPPORTED_HOSTS: ArmGnuHostTarget[] = [
   {
+    os: 'windows',
+    arch: 'x86_64',
     id: 'mingw-w64-x86_64',
     label: 'Windows (mingw-w64-x86_64)',
     archiveExt: 'zip',
   },
   {
+    os: 'linux',
+    arch: 'x86_64',
     id: 'x86_64',
     label: 'x86_64 Linux',
     archiveExt: 'tar.xz',
   },
   {
+    os: 'linux',
+    arch: 'aarch64',
+    id: 'aarch64',
+    label: 'AArch64 Linux',
+    archiveExt: 'tar.xz',
+  },
+  {
+    os: 'darwin',
+    arch: 'aarch64',
     id: 'darwin-arm64',
     label: 'macOS (Apple silicon)',
     archiveExt: 'tar.xz',
   },
 ];
 
-export function getArmGnuHostTarget(): ArmGnuHostTarget | undefined {
-  if (process.platform === 'win32' && process.arch === 'x64') {
-    return {
-      id: 'mingw-w64-x86_64',
-      label: 'Windows (mingw-w64-x86_64)',
-      archiveExt: 'zip',
-    };
-  }
-
-  if (process.platform === 'linux' && process.arch === 'x64') {
-    return {
-      id: 'x86_64',
-      label: 'x86_64 Linux',
-      archiveExt: 'tar.xz',
-    };
-  }
-
-  if (process.platform === 'darwin' && process.arch === 'arm64') {
-    return {
-      id: 'darwin-arm64',
-      label: 'macOS (Apple silicon)',
-      archiveExt: 'tar.xz',
-    };
-  }
-
-  return undefined;
+/** The host as Arm names it in its archives, or undefined for one without an Arm GNU Toolchain. */
+export function getArmGnuHostTarget(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): ArmGnuHostTarget | undefined {
+  const host = getHostTarget(platform, arch);
+  return ARM_GNU_SUPPORTED_HOSTS.find(entry => entry.os === host?.os && entry.arch === host?.arch);
 }
 
 export function getArmGnuTargetLabel(targetTriple: ArmGnuBareMetalTargetTriple): string {
