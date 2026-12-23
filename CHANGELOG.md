@@ -14,6 +14,10 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 ### Debug Manager
 - With the OpenOCD runner, the debug server no longer gets `--config openocd.cfg`. That argument replaced the board's own OpenOCD config: boards that set `--config` in their runners.yaml stopped on "Can't find openocd.cfg", and west could not start for boards without a `support` folder. The gdb.cfg that stops OpenOCD when the debugger detaches is now passed with `--cmd-pre-init`. Launch configurations written by an earlier version are brought to this form when a debug session starts, without applying them again.
 - A `--config` added to the OpenOCD arguments in the Debug Manager now replaces the board's config instead of being added to it, as with plain `west debugserver`. To keep the board's `support/openocd.cfg` and add a file of your own, also add `--config openocd.cfg`, or load your file with `--cmd-pre-init "source {<file>}"`.
+- With the ST-LINK GDB Server runner, a debug session now uses the newest STM32CubeCLT that the Debug Tools panel finds, also one in the `st` folder of the home folder (`~/st`, or `%USERPROFILE%\st` on Windows). West looks for the ST-LINK GDB Server only on the PATH or in `/opt/st` (`C:\ST` on Windows), so the session could not start although the panel showed STM32CubeCLT as installed. The ST-LINK GDB Server runs with the STM32CubeProgrammer of the same STM32CubeCLT, or with the one whose path is set in the Debug Tools panel. On macOS, west still looks only in `/opt/ST`.
+
+### Runners
+- `west flash` with the STM32CubeProgrammer runner now also finds the STM32CubeProgrammer of STM32CubeCLT, wherever the Debug Tools panel finds STM32CubeCLT. A standalone STM32CubeProgrammer is still used first.
 
 ## [4.3.8]
 

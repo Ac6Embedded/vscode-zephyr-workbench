@@ -22,6 +22,7 @@ import {
 import { prependRustBinPath } from '../../models/ToolchainInstallations';
 import { ZephyrApplication } from '../../models/ZephyrApplication';
 import { ZephyrBuildConfig } from '../../models/ZephyrBuildConfig';
+import { prependToPath } from '../../utils/env/pathEnvUtils';
 import { getWestWorkspace, tryGetZephyrSdkInstallation } from '../../utils/utils';
 
 const OUTPUT_TAIL_MAX_LINES = 60;
@@ -58,11 +59,15 @@ export interface ManagedServerProcess {
  * profile (PowerShell execution policies, custom args, ...). On POSIX the
  * process is detached into its own process group so the whole tree
  * (shell -> west/python -> GDB server) can be killed together.
+ *
+ * `pathFolders` go first on the PATH: the ones of the runner in `westArgs`
+ * (WestRunner.getPathFolders).
  */
 export function spawnWestDebugServer(
   project: ZephyrApplication,
   buildConfig: ZephyrBuildConfig,
   westArgs: string,
+  pathFolders: readonly string[] = [],
 ): ManagedServerProcess {
   let envScript = getConfiguredWorkbenchPath(
     ZEPHYR_WORKBENCH_PATH_TO_ENV_SCRIPT_SETTING_KEY,
@@ -88,13 +93,13 @@ export function spawnWestDebugServer(
 
   const westWorkspace = getWestWorkspace(project.westWorkspaceRootPath);
   const zephyrSdkInstallation = tryGetZephyrSdkInstallation(project.zephyrSdkPath);
-  const env: NodeJS.ProcessEnv = prependRustBinPath({
+  const env: NodeJS.ProcessEnv = prependToPath(prependRustBinPath({
     ...process.env,
     ...(zephyrSdkInstallation?.buildEnv ?? {}),
     ...westWorkspace.buildEnv,
     ...project.getToolchainEnv(),
     ...buildConfig.envVars,
-  }, project.selectedRustToolchainInstallation?.binPath);
+  }, project.selectedRustToolchainInstallation?.binPath), pathFolders);
 
   const venvPath = project.venvPath ?? getConfiguredVenvPath(project.appWorkspaceFolder);
   if (venvPath) {

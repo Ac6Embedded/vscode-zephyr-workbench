@@ -212,7 +212,7 @@ export class ZephyrWestServerDebugConfigurationProvider implements vscode.DebugC
 
     let proc;
     try {
-      proc = spawnWestDebugServer(project, buildConfig, config.debugServerArgs);
+      proc = spawnWestDebugServer(project, buildConfig, config.debugServerArgs, runner?.getPathFolders());
     } catch (error) {
       void vscode.window.showErrorMessage(`Zephyr Workbench Debug: cannot start west debugserver. ${(error as Error).message}`);
       return undefined;

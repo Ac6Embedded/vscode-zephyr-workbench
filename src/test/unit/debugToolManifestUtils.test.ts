@@ -1,5 +1,6 @@
 import { strict as assert } from 'assert';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import yaml from 'yaml';
 import {
@@ -85,5 +86,33 @@ describe('debugToolManifestUtils', () => {
     assert.equal(getConfiguredDebugToolPath({ runners: { jlink: { path: '/opt/jlink' } } }, 'jlink'), '/opt/jlink');
     assert.equal(getConfiguredDebugToolPath({ runners: { jlink: { path: '' } } }, 'jlink'), undefined);
     assert.equal(getConfiguredDebugToolPath(undefined, 'jlink'), undefined);
+  });
+
+  // env.py puts the `auto-detect` folders on the PATH, where `west flash` looks
+  // for STM32CubeProgrammer (Ac6Embedded/vscode-zephyr-workbench#269).
+  describe('STM32CubeProgrammer of STM32CubeCLT', () => {
+    const patterns = (tool: string, list: 'auto-detect' | 'explicit-detect') =>
+      SHIPPED.debug_tools!.find(entry => entry.tool === tool)![list] as Record<string, string[]>;
+    const programmer = patterns('stm32cubeprogrammer', 'auto-detect');
+    const isOfCubeClt = (pattern: string) => /\/(\*|STM32CubeCLT_\*)\/STM32CubeProgrammer\/bin$/.test(pattern);
+
+    it('is listed for every folder where the Debug Tools panel finds STM32CubeCLT, after the standalone ones', () => {
+      for (const [platform, folders] of Object.entries(patterns('stm32cubeclt', 'explicit-detect'))) {
+        const listed = programmer[platform].filter(isOfCubeClt);
+        assert.deepEqual(listed.map(pattern => pattern.split('/').slice(0, -3).join('/')), folders.map(pattern => path.posix.dirname(pattern)), platform);
+        assert.deepEqual(programmer[platform].slice(-listed.length), listed, platform);
+      }
+    });
+
+    it('is found in the folder the Linux installer writes, as case-sensitive as env.py', () => {
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'zw-cubeclt-')).split(path.sep).join('/');
+      const bin = `${home}/st/stm32cubeclt_1.23.0/STM32CubeProgrammer/bin`;
+      fs.mkdirSync(bin, { recursive: true });
+      const { sync: globSync } = require('glob');
+      const found = programmer.linux
+        .filter(pattern => isOfCubeClt(pattern) && pattern.startsWith('${HOME}/'))
+        .flatMap(pattern => globSync(pattern.replace('${HOME}', home), { nocase: false }) as string[]);
+      assert.deepEqual(found.map(match => match.split(path.sep).join('/')), [bin]);
+    });
   });
 });

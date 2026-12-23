@@ -51,6 +51,14 @@ export class WestRunner {
     return Array.isArray(patterns) ? patterns.filter(Boolean).join('|') : patterns;
   }
 
+  /**
+   * Folders a debug session puts first on the PATH, for tools west only finds
+   * there: it has no argument for their location.
+   */
+  getPathFolders(): string[] {
+    return [];
+  }
+
   private getSettingKey(key: string): string {
     return `debug.${this.name}.${key}`;
   }

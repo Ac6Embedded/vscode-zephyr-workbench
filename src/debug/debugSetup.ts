@@ -403,7 +403,7 @@ export async function applyDebugSetup(input: DebugSetupInput, hooks: DebugSetupH
     return { ok: true, written: false, plan };
   }
   if (backend === 'cppdbg') {
-    createWestWrapper(project, buildConfig.name);
+    createWestWrapper(project, buildConfig.name, runnerName);
   }
   if (westBackend && runnerName === 'openocd') {
     createOpenocdCfg(project, buildConfig.name);
