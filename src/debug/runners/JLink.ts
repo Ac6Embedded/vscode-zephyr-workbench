@@ -1,3 +1,6 @@
+import fs from 'fs';
+import path from 'path';
+
 import { probeInstalledVersion } from "../../utils/debugTools/debugToolVersionUtils";
 import { quoteIfNeeded } from "../../utils/shellQuoting";
 import { RunnerType, WestRunner } from "./WestRunner";
@@ -36,6 +39,21 @@ export class JLink extends WestRunner {
    */
   override async detect(): Promise<boolean> {
     return (await probeInstalledVersion(this.name)).installed;
+  }
+
+  /**
+   * The GDB server of the newest J-Link installed (`JLink_V954`), for a native Cortex-Debug
+   * entry: without a path, Cortex-Debug only looks on the PATH, where J-Link is not on Windows.
+   * Undefined when none is installed.
+   */
+  static findInstalledServerPath(): string | undefined {
+    const executable = process.platform === 'win32' ? 'JLinkGDBServerCL.exe' : 'JLinkGDBServerCLExe';
+    // `/opt/SEGGER/JLink` has no version: it is a link to one of the others.
+    const version = (root: string) => /_V(\d+[a-z]?)/i.exec(path.basename(root))?.[1] ?? '';
+    return new JLink().findInstalledToolRoots('jlink')
+      .sort((left, right) => version(right).localeCompare(version(left), undefined, { numeric: true }))
+      .map(root => path.join(root, executable))
+      .find(server => fs.existsSync(server));
   }
 
   /**

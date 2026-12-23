@@ -1248,13 +1248,13 @@ function refreshStaleDebuggerPath(
 
 /**
  * Refresh the tool paths of a launch entry that no longer exist, as after an STM32CubeCLT or
- * J-Link update that installed the tool into another folder. Each one becomes what Apply would
- * write now:
- *   - the ST-LINK GDB server and STM32CubeProgrammer folder of a native entry: the ones of the
- *     STM32CubeCLT installed now, else none, and Cortex-Debug uses its own settings;
+ * J-Link update that installed the tool into another folder, or in an entry written on another
+ * computer. Each one becomes the path of the same tool installed now:
+ *   - the GDB server and STM32CubeProgrammer folder of a native entry: the ones of the newest
+ *     STM32CubeCLT or J-Link, else none, and Cortex-Debug uses its own settings;
  *   - an SVD file inside an STM32CubeCLT folder: the same file in the one installed now, else none;
- *   - a runner path in `debugServerArgs`, or the server of a native J-Link entry: none, so west or
- *     Cortex-Debug finds the tool as when the Runner Path field is empty.
+ *   - a runner path in `debugServerArgs`: none, so west finds the tool as when the Runner Path
+ *     field is empty.
  * A path that exists, a bare name and a `${...}` variable are left alone. Like the debugger
  * (refreshStaleDebuggerPath), the change only applies to the session that starts: launch.json is
  * not rewritten.
@@ -1263,25 +1263,33 @@ function refreshMissingToolPaths(config: any): void {
   if (typeof config.debugServerArgs === 'string') {
     const runnerName = WestRunner.extractRunner(config.debugServerArgs);
     const refreshed = runnerName ? getRunner(runnerName)?.withoutMissingServerPath(config.debugServerArgs) : undefined;
-    if (refreshed?.missingPath) {
+    if (refreshed) {
       config.debugServerArgs = refreshed.args;
-      reportMissingToolPath('runner', refreshed.missingPath, undefined, 'west uses the one on the PATH');
+      refreshed.missingPaths.forEach(missingPath => reportMissingToolPath('runner', missingPath, undefined, 'west uses the one on the PATH'));
     }
   }
 
   const cortexDebugDefault = 'Cortex-Debug uses the one of its settings or on the PATH';
   if (config.type === 'cortex-debug') {
-    const stlink = config.servertype === 'stlink';
-    refreshMissingToolPath(config, 'serverpath', 'GDB server',
-      () => stlink ? StlinkGdbserver.findNativeServerPaths().serverPath : undefined, cortexDebugDefault);
-    if (stlink) {
-      refreshMissingToolPath(config, 'stm32cubeprogrammer', 'STM32CubeProgrammer folder',
-        () => StlinkGdbserver.findNativeServerPaths().stm32CubeProgrammerDir, cortexDebugDefault);
-    }
+    refreshMissingToolPath(config, 'serverpath', 'GDB server', () => findNativeServerPath(config.servertype), cortexDebugDefault);
+    refreshMissingToolPath(config, 'stm32cubeprogrammer', 'STM32CubeProgrammer folder',
+      () => StlinkGdbserver.findNativeServerPaths().stm32CubeProgrammerDir, cortexDebugDefault);
   }
   refreshMissingToolPath(config, config.type === 'cortex-debug' ? 'svdFile' : 'svdPath', 'SVD file',
     missingPath => new StlinkGdbserver().findInInstalledCubeClt(missingPath),
     'the peripherals are not shown until an SVD file is chosen in the Debug Manager');
+}
+
+/** The GDB server installed now that Cortex-Debug can start for a native entry of `servertype`. */
+function findNativeServerPath(servertype: unknown): string | undefined {
+  switch (servertype) {
+    case 'stlink':
+      return StlinkGdbserver.findNativeServerPaths().serverPath;
+    case 'jlink':
+      return JLink.findInstalledServerPath();
+    default:
+      return undefined;
+  }
 }
 
 /** Replace `config[key]` when it names a tool path that no longer exists, else leave it out. */

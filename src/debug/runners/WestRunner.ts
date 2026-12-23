@@ -1,16 +1,23 @@
 import * as vscode from 'vscode';
+import fs from 'fs';
 import path from "path";
+import yaml from 'yaml';
 import { ZEPHYR_WORKBENCH_SETTING_SECTION_KEY } from "../../constants";
 import { captureCommand } from '../../utils/execUtils';
 import { DEFAULT_VERSION_PROBE_TIMEOUT_MS, detectRunnerVersion } from '../../utils/debugTools/debugToolVersionUtils';
 import { tokenizeArgs, unquoteToken } from '../../utils/argsTokenizer';
-import { isMissingToolPath } from '../../utils/debugTools/debugToolPathUtils';
+import { DetectableToolLike, findDetectedToolRoots, getDetectPlatform, isMissingToolPath } from '../../utils/debugTools/debugToolPathUtils';
+import { getInternalDirRealPath } from '../../utils/utils';
 
 export const ZEPHYR_WORKBENCH_DEBUG_PATH_SETTING_KEY = 'pathExec';
 
 export enum RunnerType {
   FLASH,
   DEBUG
+}
+
+interface DebugToolsManifest {
+  debug_tools?: Array<DetectableToolLike & { tool?: string }>;
 }
 
 /** A flag/value pair the parser should recognize as runner-generated and strip out. */
@@ -165,18 +172,21 @@ export class WestRunner {
    * Leave out of `debugServerArgs` a runner path (`--gdbserver <path>`, `--pyocd <path>`, ...)
    * that no longer exists, as after the tool was updated into another folder. West then finds
    * the tool as it does when the Runner Path field is empty. Returns the args unchanged, with
-   * no `missingPath`, when the path exists or is not an absolute path.
+   * no `missingPaths`, when the path exists or is not an absolute path.
    */
-  withoutMissingServerPath(args: string): { args: string; missingPath?: string } {
+  withoutMissingServerPath(args: string): { args: string; missingPaths: string[] } {
     const tokens = WestRunner.tokenizeArgs(args);
     const serverPathFlags = new Set(this.getServerPathFlags());
-    const index = tokens.findIndex((tok, i) => serverPathFlags.has(tok) && isMissingToolPath(tokens[i + 1]));
-    if (index < 0) {
-      return { args };
+    const kept: string[] = [];
+    const missingPaths: string[] = [];
+    for (let i = 0; i < tokens.length; i++) {
+      if (serverPathFlags.has(tokens[i]) && isMissingToolPath(tokens[i + 1])) {
+        missingPaths.push(WestRunner.unquote(tokens[++i]));
+      } else {
+        kept.push(tokens[i]);
+      }
     }
-    const missingPath = WestRunner.unquote(tokens[index + 1]);
-    tokens.splice(index, 2);
-    return { args: tokens.join(' '), missingPath };
+    return { args: missingPaths.length > 0 ? kept.join(' ') : args, missingPaths };
   }
 
   /**
@@ -230,6 +240,41 @@ export class WestRunner {
   }
 
   async loadInternalArgs() {
+  }
+
+  /** The folders where a tool of debug-tools.yml is installed now, found with its detection patterns. */
+  protected findInstalledToolRoots(toolId: string): string[] {
+    const tool = this.getManifestTool(toolId);
+    return tool ? findDetectedToolRoots(tool, getInternalDirRealPath(), getDetectPlatform()) : [];
+  }
+
+  private getManifestTool(toolId: string): DetectableToolLike | undefined {
+    const yamlPath = this.getDebugToolsYamlPath();
+    if (!yamlPath || !fs.existsSync(yamlPath)) {
+      return undefined;
+    }
+
+    try {
+      const manifest = yaml.parse(fs.readFileSync(yamlPath, 'utf8')) as DebugToolsManifest;
+      return manifest.debug_tools?.find(tool => tool.tool === toolId);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private getDebugToolsYamlPath(): string | undefined {
+    const extensionUri = vscode.extensions.getExtension('Ac6.zephyr-workbench')?.extensionUri;
+    if (extensionUri) {
+      return vscode.Uri.joinPath(extensionUri, 'scripts', 'runners', 'debug-tools.yml').fsPath;
+    }
+
+    const candidates = [
+      path.resolve(process.cwd(), 'scripts', 'runners', 'debug-tools.yml'),
+      path.resolve(__dirname, '..', '..', '..', 'scripts', 'runners', 'debug-tools.yml'),
+      path.resolve(__dirname, '..', '..', 'scripts', 'runners', 'debug-tools.yml'),
+    ];
+
+    return candidates.find(candidate => fs.existsSync(candidate));
   }
 
   /**
