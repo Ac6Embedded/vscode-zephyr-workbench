@@ -1096,9 +1096,8 @@ function updateRunnerDefaultInfo(runnerInfo: RunnerDefaultInfo) {
   const runnerDefaultInfoRow = document.getElementById('runnerDefaultInfoRow') as HTMLElement | null;
   const runnerDefaultInfoSpan = document.getElementById('runnerDefaultInfo') as HTMLElement | null;
   const runnerDefaultPathInfoSpan = document.getElementById('runnerDefaultPathInfo') as HTMLElement | null;
-  const runnerDefaultWarningRow = document.getElementById('runnerDefaultWarningRow') as HTMLElement | null;
-  const runnerDefaultWarningSpan = document.getElementById('runnerDefaultWarning') as HTMLElement | null;
-  if (!runnerDefaultInfoRow || !runnerDefaultInfoSpan || !runnerDefaultPathInfoSpan || !runnerDefaultWarningRow || !runnerDefaultWarningSpan) {
+  const runnerDefaultWarning = document.getElementById('runnerDefaultWarning') as HTMLElement | null;
+  if (!runnerDefaultInfoRow || !runnerDefaultInfoSpan || !runnerDefaultPathInfoSpan || !runnerDefaultWarning) {
     return;
   }
   const resolvedDefaultInfo = (runnerInfo.runnerDefaultInfo ?? '').trim();
@@ -1106,8 +1105,8 @@ function updateRunnerDefaultInfo(runnerInfo: RunnerDefaultInfo) {
   const resolvedWarning = (runnerInfo.runnerDefaultWarning ?? '').trim();
   runnerDefaultInfoSpan.textContent = resolvedDefaultInfo;
   runnerDefaultPathInfoSpan.textContent = resolvedPathInfo;
-  runnerDefaultWarningSpan.textContent = resolvedWarning;
-  runnerDefaultWarningRow.style.display = resolvedWarning.length > 0 ? '' : 'none';
+  runnerDefaultWarning.textContent = resolvedWarning;
+  runnerDefaultWarning.style.display = resolvedWarning.length > 0 ? '' : 'none';
   runnerDefaultInfoRow.style.display = resolvedDefaultInfo.length > 0 ? '' : 'none';
   updateRunnerDefaultAction();
 }

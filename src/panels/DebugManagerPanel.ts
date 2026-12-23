@@ -369,9 +369,7 @@ export class DebugManagerPanel {
                   <div>
                     <span id="runnerDefaultPathInfo" style="color: var(--vscode-descriptionForeground); font-size: calc(var(--type-ramp-base-font-size) - 2px);"></span>
                   </div>
-                  <div id="runnerDefaultWarningRow" style="display: none;">
-                    <span id="runnerDefaultWarning" style="color: var(--vscode-editorWarning-foreground); font-size: calc(var(--type-ramp-base-font-size) - 2px);"></span>
-                  </div>
+                  <div id="runnerDefaultWarning" class="combo-status warning" role="status" aria-live="polite"></div>
                 </div>
               </div>
 
