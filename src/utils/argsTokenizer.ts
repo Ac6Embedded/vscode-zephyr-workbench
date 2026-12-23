@@ -28,3 +28,21 @@ export function tokenizeArgs(input: string): string[] {
 export function unquoteToken(value: string): string {
   return value.replace(/^"(.*)"$/, '$1');
 }
+
+/**
+ * The values `option` has in `tokens`, given as `--option value` or
+ * `--option=value`, in order and without their quotes. Of an option that takes
+ * a single value, west keeps the last one.
+ */
+export function getOptionValues(tokens: readonly string[], option: string): string[] {
+  const values: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const token = unquoteToken(tokens[i]);
+    if (token.startsWith(`${option}=`)) {
+      values.push(unquoteToken(token.slice(option.length + 1)));
+    } else if (token === option && tokens[i + 1] !== undefined) {
+      values.push(unquoteToken(tokens[++i]));
+    }
+  }
+  return values;
+}

@@ -406,7 +406,7 @@ export async function applyDebugSetup(input: DebugSetupInput, hooks: DebugSetupH
     createWestWrapper(project, buildConfig.name);
   }
   if (westBackend && runnerName === 'openocd') {
-    createOpenocdCfg(project, buildConfig.name, { domain, debugServerArgs: entry.debugServerArgs });
+    createOpenocdCfg(project, buildConfig.name, entry);
   }
   writeLaunchJson(launchJson, project);
   return { ok: true, written: true, plan };
