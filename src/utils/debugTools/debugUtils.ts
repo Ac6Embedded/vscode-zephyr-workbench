@@ -33,6 +33,7 @@ import { cleanupEmptyWorkspaceSettings } from '../vscodeWorkspaceCleanup';
 import { ZW_DEBUG_TYPE, getDefaultGdbPort } from '../../debug/backends/types';
 import { getDebugServerOutputChannel } from '../../debug/backends/serverProcess';
 import { deriveToolchainFromGdbPath } from '../../debug/backends/cortexCommon';
+import { isMissingToolPath } from './debugToolPathUtils';
 
 const LEGACY_ZEPHYR_WORKBENCH_DEBUG_APP_ROOT_KEY = 'zephyrWorkbenchAppRoot';
 const ZEPHYR_SDK_CONFIG_VARIABLE = '${config:zephyr-workbench.sdk}';
@@ -1131,6 +1132,7 @@ export function syncLaunchConfigurationProjectPaths(
         '${workspaceFolder}/' + paths.workspaceRelativeBuildDir,
       ), paths.workspaceRelativeBuildDir);
     }
+    refreshMissingToolPaths(config);
     refreshStaleDebuggerPath(config, project, buildConfig, artifacts, domain);
     return;
   }
@@ -1144,6 +1146,7 @@ export function syncLaunchConfigurationProjectPaths(
     config.debugServerArgs,
     '${workspaceFolder}/' + paths.workspaceRelativeBuildDir,
   ), paths.workspaceRelativeBuildDir);
+  refreshMissingToolPaths(config);
 
   if (project.isWestWorkspaceApplication && shouldRefreshWorkspaceApplicationProgram(config.program, project)) {
     config.program = paths.program;
@@ -1241,6 +1244,79 @@ function refreshStaleDebuggerPath(
       `[session] the debugger '${staleDebuggerPath}' does not exist, and neither the build nor the SDK names one that does. `
       + 'Build the application again, or apply the configuration again in the Debug Manager.');
   }
+}
+
+/**
+ * Refresh the tool paths of a launch entry that no longer exist, as after an STM32CubeCLT or
+ * J-Link update that installed the tool into another folder, or in an entry written on another
+ * computer. Each one becomes the path of the same tool installed now:
+ *   - the GDB server and STM32CubeProgrammer folder of a native entry: the ones of the newest
+ *     STM32CubeCLT or J-Link, else none, and Cortex-Debug uses its own settings;
+ *   - an SVD file inside an STM32CubeCLT folder: the same file in the one installed now, else none;
+ *   - a runner path in `debugServerArgs`: none, so west finds the tool as when the Runner Path
+ *     field is empty.
+ * A path that exists, a bare name and a `${...}` variable are left alone. Like the debugger
+ * (refreshStaleDebuggerPath), the change only applies to the session that starts: launch.json is
+ * not rewritten.
+ */
+function refreshMissingToolPaths(config: any): void {
+  if (typeof config.debugServerArgs === 'string') {
+    const runnerName = WestRunner.extractRunner(config.debugServerArgs);
+    const refreshed = runnerName ? getRunner(runnerName)?.withoutMissingServerPath(config.debugServerArgs) : undefined;
+    if (refreshed) {
+      config.debugServerArgs = refreshed.args;
+      refreshed.missingPaths.forEach(missingPath => reportMissingToolPath('runner', missingPath, undefined, 'west uses the one on the PATH'));
+    }
+  }
+
+  const cortexDebugDefault = 'Cortex-Debug uses the one of its settings or on the PATH';
+  if (config.type === 'cortex-debug') {
+    refreshMissingToolPath(config, 'serverpath', 'GDB server', () => findNativeServerPath(config.servertype), cortexDebugDefault);
+    refreshMissingToolPath(config, 'stm32cubeprogrammer', 'STM32CubeProgrammer folder',
+      () => StlinkGdbserver.findNativeServerPaths().stm32CubeProgrammerDir, cortexDebugDefault);
+  }
+  refreshMissingToolPath(config, config.type === 'cortex-debug' ? 'svdFile' : 'svdPath', 'SVD file',
+    missingPath => new StlinkGdbserver().findInInstalledCubeClt(missingPath),
+    'the peripherals are not shown until an SVD file is chosen in the Debug Manager');
+}
+
+/** The GDB server installed now that Cortex-Debug can start for a native entry of `servertype`. */
+function findNativeServerPath(servertype: unknown): string | undefined {
+  switch (servertype) {
+    case 'stlink':
+      return StlinkGdbserver.findNativeServerPaths().serverPath;
+    case 'jlink':
+      return JLink.findInstalledServerPath();
+    default:
+      return undefined;
+  }
+}
+
+/** Replace `config[key]` when it names a tool path that no longer exists, else leave it out. */
+function refreshMissingToolPath(
+  config: any,
+  key: string,
+  what: string,
+  findReplacement: (missingPath: string) => string | undefined,
+  withoutIt: string,
+): void {
+  const missingPath = config[key];
+  if (!isMissingToolPath(missingPath)) {
+    return;
+  }
+  const replacement = findReplacement(missingPath);
+  if (replacement) {
+    config[key] = replacement;
+  } else {
+    delete config[key];
+  }
+  reportMissingToolPath(what, missingPath, replacement, withoutIt);
+}
+
+function reportMissingToolPath(what: string, missingPath: string, replacement: string | undefined, withoutIt: string): void {
+  getDebugServerOutputChannel().appendLine(replacement
+    ? `[session] the ${what} '${missingPath}' does not exist: using '${replacement}'`
+    : `[session] the ${what} '${missingPath}' does not exist: left out, so ${withoutIt}`);
 }
 
 // Written next to the west wrapper, in the build configuration's debug folder.

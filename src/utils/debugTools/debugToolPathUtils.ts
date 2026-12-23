@@ -25,6 +25,21 @@ function hasTemplateVariable(value: string): boolean {
   return /\$\{[^}]+\}/.test(value);
 }
 
+/**
+ * True for a tool path stored in launch.json that no longer exists: an absolute path, quoted
+ * or not, with no `${...}` variable. It may be one of another OS, where the entry was written.
+ * A bare name (`JLinkGDBServer`) is searched on the PATH and a variable is resolved by VS Code,
+ * so neither counts as missing.
+ */
+export function isMissingToolPath(value: unknown): value is string {
+  if (typeof value !== 'string') {
+    return false;
+  }
+  const unquoted = value.trim().replace(/^"(.*)"$/, '$1');
+  return (path.posix.isAbsolute(unquoted) || path.win32.isAbsolute(unquoted))
+    && !hasTemplateVariable(unquoted) && !fs.existsSync(unquoted);
+}
+
 export function expandDetectPatternTemplate(
   value: string,
   ziBaseDir: string,

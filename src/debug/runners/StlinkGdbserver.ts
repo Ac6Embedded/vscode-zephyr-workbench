@@ -1,19 +1,7 @@
-import * as vscode from 'vscode';
 import fs from 'fs';
 import path from 'path';
-import yaml from 'yaml';
 
-import {
-  DetectableToolLike,
-  findDetectedToolRoots,
-  getDetectPlatform,
-} from '../../utils/debugTools/debugToolPathUtils';
-import { getInternalDirRealPath } from '../../utils/utils';
 import { RunnerType, WestRunner } from './WestRunner';
-
-interface DebugToolsManifest {
-  debug_tools?: Array<DetectableToolLike & { tool?: string }>;
-}
 
 interface CubeCltInstall {
   directory: string;
@@ -58,35 +46,6 @@ export class StlinkGdbserver extends WestRunner {
 
   private normalizePathSlashes(value: string): string {
     return value.replace(/\\/g, '/');
-  }
-
-  private getDebugToolsYamlPath(): string | undefined {
-    const extensionUri = vscode.extensions.getExtension('Ac6.zephyr-workbench')?.extensionUri;
-    if (extensionUri) {
-      return vscode.Uri.joinPath(extensionUri, 'scripts', 'runners', 'debug-tools.yml').fsPath;
-    }
-
-    const candidates = [
-      path.resolve(process.cwd(), 'scripts', 'runners', 'debug-tools.yml'),
-      path.resolve(__dirname, '..', '..', '..', 'scripts', 'runners', 'debug-tools.yml'),
-      path.resolve(__dirname, '..', '..', 'scripts', 'runners', 'debug-tools.yml'),
-    ];
-
-    return candidates.find(candidate => fs.existsSync(candidate));
-  }
-
-  private getCubeCltTool(): DetectableToolLike | undefined {
-    const yamlPath = this.getDebugToolsYamlPath();
-    if (!yamlPath || !fs.existsSync(yamlPath)) {
-      return undefined;
-    }
-
-    try {
-      const manifest = yaml.parse(fs.readFileSync(yamlPath, 'utf8')) as DebugToolsManifest;
-      return manifest.debug_tools?.find(tool => tool.tool === 'stm32cubeclt');
-    } catch {
-      return undefined;
-    }
   }
 
   private getCubeCltRootFromDetectedPath(detectedPath: string): string | undefined {
@@ -141,12 +100,7 @@ export class StlinkGdbserver extends WestRunner {
   }
 
   protected getCubeCltDirectories(): string[] {
-    const tool = this.getCubeCltTool();
-    if (!tool) {
-      return [];
-    }
-
-    const detectedRoots = findDetectedToolRoots(tool, getInternalDirRealPath(), getDetectPlatform())
+    const detectedRoots = this.findInstalledToolRoots('stm32cubeclt')
       .map(root => this.getCubeCltRootFromDetectedPath(root))
       .filter((root): root is string => typeof root === 'string' && root.length > 0)
       .map(root => this.normalizePathSlashes(root));
@@ -183,6 +137,38 @@ export class StlinkGdbserver extends WestRunner {
     }
 
     return undefined;
+  }
+
+  /**
+   * The file that a path inside an STM32CubeCLT folder names, in the STM32CubeCLT installed now:
+   * `/opt/st/STM32CubeCLT_1.18.0/STMicroelectronics_CMSIS_SVD/STM32U385.svd` gives the same SVD
+   * in the newest STM32CubeCLT that has it, also for a path written on another OS. Undefined
+   * when the path is not inside an STM32CubeCLT folder, or when no installed one has the file.
+   */
+  public findInInstalledCubeClt(storedPath: string): string | undefined {
+    const segments = storedPath.split(/[\\/]+/).filter(Boolean);
+    const cubeClt = segments.findIndex(segment => /^STM32CubeCLT_/i.test(segment));
+    return cubeClt >= 0 && cubeClt < segments.length - 1
+      ? this.findCubeCltFile(...segments.slice(cubeClt + 1))
+      : undefined;
+  }
+
+  /**
+   * The ST-LINK GDB server and the STM32CubeProgrammer folder of the newest STM32CubeCLT
+   * installed, as a native Cortex-Debug entry names them. Apply writes them, and the session
+   * start takes them again when the stored ones no longer exist. Empty when none is installed.
+   */
+  static findNativeServerPaths(): { serverPath?: string; stm32CubeProgrammerDir?: string } {
+    try {
+      const runner = new StlinkGdbserver();
+      return {
+        serverPath: runner.resolveCubeCltServerPath(),
+        stm32CubeProgrammerDir: runner.findCubeCltFile('STM32CubeProgrammer', 'bin'),
+      };
+    } catch {
+      // CubeCLT probing is best effort; cortex-debug falls back to its settings.
+      return {};
+    }
   }
 
   private resolveCubeCltServerPath(): string | undefined {
