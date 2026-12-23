@@ -6,6 +6,14 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+### Applications
+- The Add Application wizard has an "Automatic" toolchain, selected by default when no Zephyr SDK is registered or detected. The application's files are written at once, set to the global SDK (`sdk: global`). Then, in a notification that can be cancelled, Zephyr Workbench uses the global SDK compatible with the workspace's Zephyr, adds the board's GNU toolchain to it if missing, or else installs the minimal SDK of the version the Zephyr tree recommends with only that toolchain, globally in the home folder. The application is added to VS Code once this is done; a cancelled or failed download keeps it.
+- When a build set to the global SDK could take another SDK than the one Automatic prepared, the application is set to the path of the prepared SDK instead. This happens for example with Zephyr 3.7 when SDK 0.17.4 is installed: Zephyr accepts that SDK, although it is not compatible.
+
+### Toolchains
+- A global Zephyr SDK install that is cancelled or fails no longer leaves a half unpacked toolchain, which the next install took for a complete one. What is incomplete is deleted, as is an SDK the install added without any complete toolchain; complete toolchains stay. A toolchain left half unpacked by an interruption, such as a computer that shut down, is no longer listed as installed, and the next install completes it.
+- The Toolchains view lists the Xtensa toolchains of a Zephyr SDK too, and Add Toolchain no longer offers those already installed.
+
 ### Host Tools
 - New host tools installs go to the `.zephyr-workbench` folder of the home folder (`$VSCODE_PORTABLE/.zephyr-workbench` in portable mode), next to the MCP and Devicetree Manager data. Host tools that an earlier version installed in `.zinstaller` keep being used until they are reinstalled: Reinstall host tools installs them in `.zephyr-workbench` and leaves `.zinstaller` as it is.
 - Once the host tools are reinstalled, `.zinstaller` is no longer used and can be deleted by hand. Before deleting it, recreate the dedicated venvs of west workspaces on Windows (they run on its Python), and do a pristine build of older build folders.

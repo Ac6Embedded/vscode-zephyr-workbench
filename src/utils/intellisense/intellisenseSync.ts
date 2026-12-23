@@ -58,16 +58,24 @@ export function isSelectedIntelliSenseApplication(project: ZephyrApplication): b
 // uses. cpptools keeps its existing c_cpp_properties.json write; clangd merges
 // the compiler's query-driver glob (idempotent) and restarts only on change.
 export async function applyIntelliSenseCompilerPath(project: ZephyrApplication, compilerPath: string): Promise<void> {
+	await applyIntelliSenseCompilerPathToFolder(project.appWorkspaceFolder, project.intellisenseProvider, compilerPath);
+}
+
+// The same for the settings folder of an application VS Code may not have
+// opened yet, such as a freestanding application being created.
+export async function applyIntelliSenseCompilerPathToFolder(
+	folder: vscode.WorkspaceFolder, provider: IntelliSenseProviderId, compilerPath: string,
+): Promise<void> {
 	if (!compilerPath) {
 		return;
 	}
-	if (project.intellisenseProvider === 'clangd') {
+	if (provider === 'clangd') {
 		if (await ensureManagedClangdArguments([getQueryDriverGlobForCompiler(compilerPath)])) {
 			await restartClangdServer();
 		}
 		return;
 	}
-	await updateCppToolsConfiguration(project.appWorkspaceFolder, { compilerPath });
+	await updateCppToolsConfiguration(folder, { compilerPath });
 }
 
 export async function updateCompileSetting(project: ZephyrApplication, configName: string, boardIdentifier: string) {

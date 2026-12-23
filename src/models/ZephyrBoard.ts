@@ -197,7 +197,8 @@ export class ZephyrBoard {
   }
 
   /**
-   * Read the first SoC name from the board.yml file.
+   * Read the first SoC name of this board from the board.yml file, which
+   * describes one board (`board:`) or several (`boards:`).
    * Returns undefined if the file does not exist or has no socs entry.
    */
   public getSocName(): string | undefined {
@@ -208,7 +209,10 @@ export class ZephyrBoard {
       }
       const content = fs.readFileSync(boardYmlPath, 'utf8');
       const data = yaml.parse(content);
-      const socs: any[] | undefined = data?.board?.socs;
+      const boardName = this.boardName || this.identifier?.split(/[@/]/)[0];
+      const entry = data?.board
+        ?? (Array.isArray(data?.boards) ? data.boards.find((board: any) => board?.name === boardName) : undefined);
+      const socs: any[] | undefined = entry?.socs;
       if (Array.isArray(socs) && socs.length > 0 && socs[0].name) {
         return socs[0].name;
       }

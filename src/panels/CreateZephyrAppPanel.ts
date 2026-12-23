@@ -17,6 +17,9 @@ import { checkSdkCompatibility, formatSdkCompatMessage } from "../utils/zephyr/s
 import { describeIntelliSenseAvailability, pickDefaultIntelliSenseProvider } from "../utils/intellisense/providerAvailability";
 import { findCreateParameterError, getRequestedToolchainVariant, hasPathSpace, toRequestedVariantFor, workspaceApplicationParentPath } from "../utils/zephyr/applicationCreation";
 import { describeMissingPythonModule, MissingPythonModuleNotice } from "../utils/zephyr/missingPythonModule";
+import { AUTOMATIC_TOOLCHAIN_VALUE, chooseAutomaticSdk, isAutomaticToolchainValue } from "../utils/zephyr/automaticSdk";
+
+const AUTOMATIC_TOOLCHAIN_LABEL = 'Automatic';
 
 type CreateAppDiscoveryTarget = 'board' | 'sample';
 type CreateAppDiscoveryIssueCode = 'invalid-workspace' | 'missing-workspace-content' | 'env-script' | 'invalid-venv' | 'python-module' | 'generic';
@@ -120,8 +123,10 @@ export class CreateZephyrAppPanel {
   }
 
   private async _buildToolchainItemsHTML(): Promise<string> {
-    let sdkHTML = '';
-    // Pathless global entry first: usable even when no SDK is registered, so
+    // Automatic first: it uses, completes or installs the global SDK the
+    // workspace and board need, so it works on a machine with no toolchain.
+    let sdkHTML = `<div class="dropdown-item" data-value="${AUTOMATIC_TOOLCHAIN_VALUE}" data-label="${AUTOMATIC_TOOLCHAIN_LABEL}">${AUTOMATIC_TOOLCHAIN_LABEL}<span class="description">uses or installs the Zephyr SDK the workspace and board need</span></div>`;
+    // Pathless global entry next: usable even when no SDK is registered, so
     // app creation works on machines that only have a globally installed SDK.
     const newestGlobalSdk = resolveDefaultGlobalSdk();
     if (newestGlobalSdk) {
@@ -182,6 +187,11 @@ export class CreateZephyrAppPanel {
     }
 
     const sdkHTML = await this._buildToolchainItemsHTML();
+    // With no Zephyr SDK registered or detected, Automatic is preselected.
+    const preselectAutomatic = !resolveDefaultGlobalSdk() && (await getAllZephyrSdkInstallations()).length === 0;
+    const sdkInputPreset = preselectAutomatic
+      ? `value="${AUTOMATIC_TOOLCHAIN_LABEL}" data-value="${AUTOMATIC_TOOLCHAIN_VALUE}"`
+      : 'data-value=""';
 
     const intellisenseDefault = pickDefaultIntelliSenseProvider();
     const intellisenseAvailability = describeIntelliSenseAvailability();
@@ -227,7 +237,7 @@ export class CreateZephyrAppPanel {
                     <label for="listSDKs">Select Toolchain:</label>
                   </div>
                   <div id="listSdks" class="combo-dropdown grid-value-div">
-                    <input type="text" id="sdkInput" class="combo-dropdown-control" placeholder="Choose your toolchain..." data-value="">
+                    <input type="text" id="sdkInput" class="combo-dropdown-control" placeholder="Choose your toolchain..." ${sdkInputPreset}>
                     <div aria-hidden="true" class="indicator" part="indicator">
                       <slot name="indicator">
                         <svg class="select-indicator" part="select-indicator" width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" fill="currentColor">
@@ -647,7 +657,18 @@ async function handleCreateMessage(message: any) {
     );
     const board = resolveBoardFromMessage(message);
     const sample = await getSample(message.samplePath);
-    const toolchainInstallation = resolveToolchainInstallationFromMessage(toolchainInstallationPath, westWorkspaceRootPath);
+    let toolchainInstallation;
+    let automaticSdkInstall;
+    if (isAutomaticToolchainValue(toolchainInstallationPath)) {
+      const choice = board ? await chooseAutomaticSdk(westWorkspace, board) : undefined;
+      if (!choice) {
+        return;
+      }
+      toolchainInstallation = choice.toolchain;
+      automaticSdkInstall = choice.install;
+    } else {
+      toolchainInstallation = resolveToolchainInstallationFromMessage(toolchainInstallationPath, westWorkspaceRootPath);
+    }
 
     await vscode.commands.executeCommand(
       "zephyr-workbench-app-explorer.create-app",
@@ -663,7 +684,13 @@ async function handleCreateMessage(message: any) {
       getSettingsPathMode(message.settingsPathMode),
       applicationType,
       getIntellisenseProvider(message.intellisenseProvider),
+      automaticSdkInstall,
     );
+    return;
+  }
+
+  if (isAutomaticToolchainValue(toolchainInstallationPath)) {
+    vscode.window.showErrorMessage(`The ${AUTOMATIC_TOOLCHAIN_LABEL} toolchain only applies to new applications. To import, pick a toolchain, or clear the toolchain field to keep the application's own settings.`);
     return;
   }
 
@@ -1159,7 +1186,8 @@ function getSdkCompatWarningMessage(westWorkspaceUri: unknown, toolchainUri: unk
   try {
     const westWorkspaceRootPath = getStringValue(westWorkspaceUri);
     const toolchainInstallationPath = getStringValue(toolchainUri);
-    if (!westWorkspaceRootPath || !toolchainInstallationPath) {
+    // Automatic only ever picks or installs a compatible SDK.
+    if (!westWorkspaceRootPath || !toolchainInstallationPath || isAutomaticToolchainValue(toolchainInstallationPath)) {
       return undefined;
     }
     // Only Zephyr SDK toolchains carry an SDK version to check (mirror the

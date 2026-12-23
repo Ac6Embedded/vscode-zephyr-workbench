@@ -55,6 +55,11 @@ function readFirstLine(filePath: string): string | undefined {
   }
 }
 
+/** The SDK version the Zephyr tree recommends: ${ZEPHYR_BASE}/SDK_VERSION (Zephyr 3.6 and later). */
+export function readRecommendedSdkVersion(zephyrBasePath: string): string | undefined {
+  return readFirstLine(path.join(zephyrBasePath, 'SDK_VERSION'));
+}
+
 /** Parse "KEY = value" lines of ${ZEPHYR_BASE}/VERSION into "major.minor.patch". */
 function readZephyrVersion(zephyrBasePath: string): string | undefined {
   let content: string;
@@ -86,6 +91,25 @@ function readMinSdkVersion(zephyrBasePath: string): string | undefined {
   }
   const match = content.match(/find_package\(Zephyr-sdk\s+([0-9][0-9.]*)/);
   return match ? match[1] : undefined;
+}
+
+/**
+ * The gate itself: the SDK must satisfy the minimum, and an SDK >= 1.0 declares
+ * itself incompatible with Zephyr trees requiring less than 1.0.
+ */
+function passesCmakeGate(sdkVersion: string, minSdk: string): boolean {
+  return cmpVer(sdkVersion, minSdk) >= 0
+    && !(sdkVersionParts(sdkVersion)[0] >= 1 && cmpVer(minSdk, '1.0') < 0);
+}
+
+/**
+ * Whether the build system of this Zephyr tree accepts an SDK of this version,
+ * also when the matrix rules the pair out: Zephyr 3.7 accepts SDK 0.17.4. True
+ * when the tree declares no minimum, since nothing then tells it would not.
+ */
+export function isSdkAcceptedByBuild(sdkVersion: string, zephyrBasePath: string): boolean {
+  const minSdk = readMinSdkVersion(zephyrBasePath);
+  return !minSdk || passesCmakeGate(sdkVersion, minSdk);
 }
 
 // ---------------------------------------------------------------------------
@@ -152,6 +176,11 @@ function matrixVerdict(sdkVersion: string, zephyrVersion: string): 'compatible' 
   }
 }
 
+/** The SDK releases the bundled compatibility matrix knows, as listed there (newest first). */
+export function listMatrixSdkVersions(): string[] {
+  return [...(loadMatrix()?.rows.keys() ?? [])];
+}
+
 function sdkVersionParts(version: string): number[] {
   return version.trim().split('.').map(seg => parseInt(seg, 10));
 }
@@ -183,7 +212,7 @@ export function checkSdkCompatibility(sdkVersion: string | undefined, zephyrBase
   }
 
   const zephyrVersion = readZephyrVersion(zephyrBasePath);
-  const recommendedSdk = readFirstLine(path.join(zephyrBasePath, 'SDK_VERSION'));
+  const recommendedSdk = readRecommendedSdkVersion(zephyrBasePath);
   let verdict: SdkCompatVerdict = { status: 'unknown', zephyrVersion, recommendedSdk };
 
   // The curated matrix wins whenever it covers the pair (see module header:
@@ -194,14 +223,7 @@ export function checkSdkCompatibility(sdkVersion: string | undefined, zephyrBase
   } else {
     const minSdk = readMinSdkVersion(zephyrBasePath);
     if (minSdk) {
-      // Replicate the cmake gate: SDK must satisfy the minimum, and an SDK >= 1.0
-      // declares itself incompatible with Zephyr trees requiring less than 1.0.
-      let status: SdkCompatVerdict['status'] = 'compatible';
-      if (cmpVer(sdk, minSdk) < 0) {
-        status = 'incompatible';
-      } else if (sdkVersionParts(sdk)[0] >= 1 && cmpVer(minSdk, '1.0') < 0) {
-        status = 'incompatible';
-      }
+      const status = passesCmakeGate(sdk, minSdk) ? 'compatible' : 'incompatible';
       verdict = { status, zephyrVersion, minSdk, recommendedSdk, source: 'cmake' };
     }
   }

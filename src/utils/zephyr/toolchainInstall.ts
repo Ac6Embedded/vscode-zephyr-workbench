@@ -14,7 +14,9 @@ import {
   RustToolchainInstallation,
   ZephyrSdkInstallation,
 } from '../../models/ToolchainInstallations';
-import { download, DownloadHooks, extractTar } from '../installUtils';
+import { getOutputChannel } from '../execUtils';
+import { download, DownloadHooks, extract, extractTar } from '../installUtils';
+import { removeDirectory } from '../utils';
 import { registerArmGnuToolchain } from './armGnuToolchainUtils';
 import { refreshGlobalSdkDetection } from './globalSdkService';
 import {
@@ -34,6 +36,8 @@ import {
 } from './rustToolchainUtils';
 import { FoundRustup, installRustToolchainViaRustup } from './rustupUtils';
 import { extractSDK, generateSdkUrls, mapToolchainIdToPackage, registerZephyrSDK } from './sdkUtils';
+import { deleteZephyrSdkFiles, removeIncompleteToolchains } from './toolchainRemoval';
+import { runSdkSetup, runWestSdkInstall, WestSdkInstallOptions } from './westSdkRunner';
 
 /** Where an install tells how it goes. vscode.Progress fits as is. */
 export interface ToolchainInstallReporter {
@@ -58,6 +62,11 @@ export interface ToolchainInstallContext {
   /** Runs a registration in the toolchain settings; an agent runs it under its settings lock. */
   withRegistration<T>(work: () => Promise<T>): Promise<T>;
 }
+
+const neverCancelled: vscode.CancellationToken = {
+  isCancellationRequested: false,
+  onCancellationRequested: () => ({ dispose: () => undefined }),
+};
 
 const cancelled = () => Object.assign(new Error('Download cancelled'), { code: 'ERR_STREAM_PREMATURE_CLOSE' });
 
@@ -385,6 +394,154 @@ export async function findGlobalSdkOfVersion(version: string): Promise<GlobalZep
   return detected.find(sdk => sdk.version.trim() === version);
 }
 
+export interface GlobalSdkInstallRequest {
+  /** SDK version, without a leading v. */
+  version: string;
+  /** West sdk install -b: the SDK lands in <installBase>/zephyr-sdk-<version>. */
+  installBase: string;
+  /** 'full' or 'minimal'. */
+  sdkType: string;
+  /** GNU toolchains of a minimal SDK, friendly (arm) or package (arm-zephyr-eabi) names. */
+  toolchains: readonly string[];
+  llvm: boolean;
+  /** Install the SDK host tools too. */
+  hostTools: boolean;
+}
+
+/** What a global SDK install will run: west sdk install, or the setup script of the SDK of this version already there. */
+export interface GlobalSdkInstallPlan {
+  version: string;
+  components: ReturnType<typeof globalSdkComponents>;
+  llvm: boolean;
+  hostTools: boolean;
+  /** The SDK of this version already globally discoverable: its setup script adds the components. */
+  existingPath?: string;
+  /** Where the SDK is, or will be. */
+  sdkPath: string;
+  /** What west sdk install gets when there is no such SDK. */
+  westOptions: WestSdkInstallOptions;
+}
+
+/**
+ * Plan a global Zephyr SDK install the way the Add Toolchain wizard does: like
+ * west sdk install, an SDK of this version found globally is reused.
+ */
+export async function planGlobalSdkInstall(request: GlobalSdkInstallRequest): Promise<GlobalSdkInstallPlan> {
+  const { version, installBase, llvm, hostTools } = request;
+  const components = globalSdkComponents(request.sdkType, request.toolchains);
+  const existingPath = (await findGlobalSdkOfVersion(version))?.rootUri.fsPath;
+  return {
+    version,
+    components,
+    llvm,
+    hostTools,
+    existingPath,
+    sdkPath: existingPath ?? path.join(installBase, `zephyr-sdk-${version}`),
+    westOptions: {
+      version,
+      installBase,
+      gnuToolchains: components.gnuToolchains,
+      noGnuToolchains: components.noGnuToolchains,
+      llvm,
+      noHostTools: !hostTools,
+    },
+  };
+}
+
+/** Whether a plan installs this toolchain (`llvm` for the LLVM one). */
+function planInstalls(plan: GlobalSdkInstallPlan, toolchain: string): boolean {
+  if (toolchain === 'llvm') {
+    return plan.llvm;
+  }
+  const requested = plan.components.setupGnuToolchains ?? [];
+  return requested.includes('all') || requested.includes(toolchain);
+}
+
+/**
+ * Complete the toolchains of a plan that an interrupted setup script left half
+ * unpacked in the SDK: the script would skip them, because their folder exists.
+ * Their archive is still there, so it is unpacked again. Only when that fails are
+ * both deleted, and the script then downloads the toolchain.
+ */
+async function completeInterruptedToolchains(
+  plan: GlobalSdkInstallPlan,
+  sdk: ZephyrSdkInstallation,
+  progress: ToolchainInstallReporter | undefined,
+  token: vscode.CancellationToken | undefined,
+): Promise<void> {
+  for (const { name, toolchainPath, archivePath } of sdk.getIncompleteToolchains()) {
+    if (!planInstalls(plan, name) || !fs.existsSync(toolchainPath)) {
+      continue;
+    }
+    try {
+      await extract(archivePath, path.dirname(archivePath), progress ?? { report: () => undefined }, token ?? neverCancelled);
+    } catch {
+      await removeIncompleteToolchains(sdk, toolchain => toolchain === name);
+      continue;
+    }
+    await removeDirectory(archivePath);
+  }
+}
+
+/**
+ * After a cancelled or failed install, delete what it left half done: the
+ * incomplete toolchains, and an SDK it added that has no complete toolchain.
+ * That one is already registered, so CMake could take it, without a compiler,
+ * for any application set to 'global'. Complete toolchains stay, and a retry
+ * only downloads the others.
+ */
+async function cleanUpGlobalSdkInstall(plan: GlobalSdkInstallPlan, isNewSdk: boolean): Promise<void> {
+  if (ZephyrSdkInstallation.isSdkPath(plan.sdkPath)) {
+    const sdk = new ZephyrSdkInstallation(vscode.Uri.file(plan.sdkPath));
+    await removeIncompleteToolchains(sdk, toolchain => planInstalls(plan, toolchain));
+    if (sdk.getInstalledGnuToolchains().length > 0 || sdk.hasLlvmToolchain()) {
+      return;
+    }
+  }
+  if (isNewSdk && fs.existsSync(plan.sdkPath)) {
+    await deleteZephyrSdkFiles(plan.sdkPath, { unregister: false, remove: removeDirectory });
+  }
+}
+
+/**
+ * Run a planned global SDK install. Returns the SDK root; throws
+ * WestSdkInstallError, of kind 'cancelled' once `token` is cancelled, after
+ * deleting what the install left half done.
+ */
+export async function runGlobalSdkInstall(
+  context: vscode.ExtensionContext,
+  plan: GlobalSdkInstallPlan,
+  progress?: vscode.Progress<{ message?: string; increment?: number }>,
+  token?: vscode.CancellationToken,
+  onOutput?: (text: string) => void,
+): Promise<string> {
+  const isNewSdk = !fs.existsSync(plan.sdkPath);
+  try {
+    if (plan.existingPath) {
+      await completeInterruptedToolchains(plan, new ZephyrSdkInstallation(vscode.Uri.file(plan.existingPath)), progress, token);
+      await runSdkSetup(plan.existingPath, {
+        gnuToolchains: plan.components.setupGnuToolchains,
+        llvm: plan.llvm,
+        hostTools: plan.hostTools,
+      }, onOutput, token);
+      return plan.existingPath;
+    }
+    const installBase = plan.westOptions.installBase;
+    if (installBase) {
+      fs.mkdirSync(installBase, { recursive: true });
+    }
+    return (await runWestSdkInstall(context, plan.westOptions, progress, token, onOutput)).sdkPath;
+  } catch (error) {
+    try {
+      await cleanUpGlobalSdkInstall(plan, isNewSdk);
+    } catch (cleanupError) {
+      // The install error matters more, and an incomplete toolchain is still known as one.
+      getOutputChannel().appendLine(cleanupError instanceof Error ? cleanupError.message : String(cleanupError));
+    }
+    throw error;
+  }
+}
+
 /** Add GNU toolchains (friendly or package ids) to an installed Zephyr SDK. Returns the ids handled. */
 export async function addGnuToolchainsToSdk(
   ictx: ToolchainInstallContext,
@@ -406,6 +563,8 @@ export async function addGnuToolchainsToSdk(
     }
     reporter.report({ message: `Download ${url}` });
     const downloadedFileUri = await download(url, dest, context, reporter, token, hooks);
+    // What an interrupted setup script left of it would still mark it as incomplete.
+    await removeIncompleteToolchains(sdk, name => name === mapToolchainIdToPackage(toolchain));
     reporter.report({ message: `Extracting ${downloadedFileUri.fsPath}` });
     await extractSDK(downloadedFileUri.fsPath, dest, reporter, token);
     // The extracted `<prefix>/` directory is the source of truth for the tree;
