@@ -7,7 +7,7 @@ import { getDetectPlatform, findDetectedToolRoot, evaluateDetectPatterns } from 
 import type { DebugToolAliasEntry, DebugToolEntry } from './debugToolVersionUtils';
 import { compareVersions, getInternalDirRealPath } from '../utils';
 import { loadEnvYamlState } from '../env/envYamlFileUtils';
-import { DebugToolBoard, findAliasBoardMismatch } from './debugToolManifestUtils';
+import { findAliasSocMismatch } from './debugToolManifestUtils';
 
 interface DebugToolsManifest {
   debug_tools?: DebugToolEntry[];
@@ -31,7 +31,7 @@ export interface OpenocdSelectionInfo {
   defaultToolName?: string;
   cmakeOverridePath?: string;
   info: string;
-  /** Set when the board usually needs another OpenOCD than the default one. */
+  /** Set when `soc` usually needs another OpenOCD than the default one. */
   warning?: string;
 }
 
@@ -209,7 +209,7 @@ function shouldShowOpenocdDefaultInfo(sdkVersion: string | undefined): boolean {
 export function getOpenocdSelectionInfo(
   project: { zephyrSdkVersion?: string },
   extensionUri?: vscode.Uri,
-  board?: DebugToolBoard,
+  soc?: string,
 ): OpenocdSelectionInfo {
   const sdkVersion = project.zephyrSdkVersion?.trim();
   // "Legacy OpenOCD selection" refers to SDK 1.x behavior: the effective default OpenOCD tool
@@ -236,17 +236,17 @@ export function getOpenocdSelectionInfo(
       ? selection.executablePath
       : undefined,
     info: `Default: ${defaultToolLabel}`,
-    warning: board ? getOpenocdBoardWarning(debugToolsYamlPath, board) : undefined,
+    warning: soc ? getOpenocdSocWarning(debugToolsYamlPath, soc) : undefined,
   };
 }
 
 /**
  * Which OpenOCD runs cannot be read from the binary (vendor builds do not say
  * so in a reliable way), so this assumes the Install Runners default is the one
- * in use and compares it with what the board needs. Hence a warning only.
+ * in use and compares it with what the SoC needs. Hence a warning only.
  */
-function getOpenocdBoardWarning(debugToolsYamlPath: string, board: DebugToolBoard): string | undefined {
-  const mismatch = findAliasBoardMismatch(loadDebugToolsManifest(debugToolsYamlPath), loadDebugEnvData(), 'openocd', board);
+function getOpenocdSocWarning(debugToolsYamlPath: string, soc: string): string | undefined {
+  const mismatch = findAliasSocMismatch(loadDebugToolsManifest(debugToolsYamlPath), loadDebugEnvData(), 'openocd', soc);
   if (!mismatch) {
     return undefined;
   }

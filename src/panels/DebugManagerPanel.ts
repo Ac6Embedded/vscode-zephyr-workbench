@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { ZEPHYR_DOCS_BASE_URL } from '../constants';
 import { getUri } from "../utilities/getUri";
 import { getNonce } from "../utilities/getNonce";
-import { autoDetectSvdPath, createLaunchConfiguration as createDefaultConfiguration, getDebugLaunchConfigurationName, getDebugManagerLaunchConfiguration, getDebugRunners, getDebugSessionVenvPath, getDefaultDebugRunner, getQemuGdbPort, getRunner, setupPyOCDTarget, LaunchConfigurationArtifacts } from "../utils/debugTools/debugUtils";
+import { autoDetectSvdPath, createLaunchConfiguration as createDefaultConfiguration, getDebugLaunchConfigurationName, getBuildSocName, getDebugManagerLaunchConfiguration, getDebugRunners, getDebugSessionVenvPath, getDefaultDebugRunner, getQemuGdbPort, getRunner, setupPyOCDTarget, LaunchConfigurationArtifacts } from "../utils/debugTools/debugUtils";
 import { ZephyrApplication } from "../models/ZephyrApplication";
 import { getZephyrApplication } from '../utils/utils';
 import { WestRunner } from '../debug/runners/WestRunner';
@@ -16,7 +16,6 @@ import { readPanelStateFromConfig } from '../debug/backends/backendState';
 import { applyDebugSetup } from '../debug/debugSetup';
 import { KconfigManagerPanel } from './KconfigManagerPanel';
 import { ParsedDomainsYaml, readDomainsForBuildDir } from '../utils/zephyr/domainsYamlUtils';
-import { ZephyrBoard } from '../models/ZephyrBoard';
 
 /** The hints shown under the runner: its default tool, the path found, and a warning about the board. */
 interface RunnerInfoText {
@@ -476,15 +475,17 @@ export class DebugManagerPanel {
       return names.includes(parsed.defaultDomain) ? parsed.defaultDomain : names[0];
     };
 
-    const buildOpenocdInfoText = (project: ZephyrApplication | undefined, openocdPath?: string, board?: ZephyrBoard): RunnerInfoText => {
+    const buildOpenocdInfoText = (
+      project: ZephyrApplication | undefined,
+      buildConfig?: ZephyrBuildConfig,
+      domain?: string,
+      openocdPath?: string,
+    ): RunnerInfoText => {
       if (!project) {
         return EMPTY_RUNNER_INFO;
       }
-      const openocdInfo = getOpenocdSelectionInfo(
-        project,
-        this._extensionUri,
-        board ? { vendor: board.getBoardYmlVendor() ?? board.vendor, soc: board.getSocName() } : undefined,
-      );
+      const soc = buildConfig ? getBuildSocName(project, buildConfig, currentArtifacts?.targetBoard, domain) : undefined;
+      const openocdInfo = getOpenocdSelectionInfo(project, this._extensionUri, soc);
       if (!openocdInfo.info) {
         return EMPTY_RUNNER_INFO;
       }
@@ -1027,7 +1028,7 @@ export class DebugManagerPanel {
         if(buildConfig) {
           [/* launchJson */, config, compatibleRunners, defaultDebugRunner, generatedOpenocdPath, currentArtifacts] = await getDebugManagerLaunchConfiguration(project, buildConfig, domain);
         }
-        currentOpenocdInfoText = buildOpenocdInfoText(project, generatedOpenocdPath, currentArtifacts?.targetBoard);
+        currentOpenocdInfoText = buildOpenocdInfoText(project, buildConfig, domain, generatedOpenocdPath);
 
         // The stored launch entry is the source of truth for the backend
         // radio; the reader handles all three entry types without throwing.
@@ -1169,7 +1170,7 @@ export class DebugManagerPanel {
       let generatedOpenocdPath: string | undefined;
       config = await createDefaultConfiguration(project, buildConfig.name, undefined, domain);
       [, , compatibleRunners, defaultDebugRunner, generatedOpenocdPath, currentArtifacts] = await getDebugManagerLaunchConfiguration(project, buildConfig, domain);
-      currentOpenocdInfoText = buildOpenocdInfoText(project, generatedOpenocdPath, currentArtifacts?.targetBoard);
+      currentOpenocdInfoText = buildOpenocdInfoText(project, buildConfig, domain, generatedOpenocdPath);
 
       // Program/GDB defaults come from the cppdbg template for every backend —
       // they are backend-independent artifact paths.

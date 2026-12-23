@@ -12,9 +12,9 @@
 # `version-command`, `version-file`, and `version-source` can be a string or OS-specific map.
 # `runners` = Zephyr runner names this tool serves when they differ from its `tool` id and `alias`
 # (the environment check uses it to tell whether a board's runner has its tool installed).
-# `needed-for` = boards that need this variant of an alias: board.yml `vendors`, or SoC name
-# patterns `socs` (`*` matches anything, case-insensitive). Debug Manager warns when such a
-# board uses the openocd runner while another variant of the alias is the default.
+# `needed-for` = SoCs that need this variant of an alias: `socs` lists patterns of Zephyr SoC names
+# (`*` matches anything, case-insensitive). The SoC decides, whoever makes the board. Debug Manager
+# warns when a board with such a SoC uses the openocd runner while another variant is the default.
 
 #--- use versionning, this is needed to manage env.yml, mainly for auto-detect ---
 version: 3
@@ -91,7 +91,7 @@ debug_tools:
   type: debug_server
   group: Openocds/ESP32
   needed-for:
-    vendors: [espressif]
+    socs: ["esp32*"]
   install_dir: openocds/openocd-esp32
   explicit-detect:
     windows:
@@ -146,8 +146,8 @@ debug_tools:
   vendor: Texas Instruments
   type: debug_server
   group: Openocds/TI
-  # Not the whole vendor: OpenOCD Zephyr debugs the CC13xx/CC26xx, CC32xx, MSP432, TM4C and AM62
-  # boards, but has no target files for these SoCs.
+  # Not every TI SoC: OpenOCD Zephyr debugs the CC13xx/CC26xx, CC32xx, MSP432, TM4C and AM62, but
+  # has no target files for these.
   needed-for:
     socs: ["mspm0*", "mspm33*", "am13*", "am243*", "cc23*", "cc27*", "cc35*"]
   install_dir: openocds/openocd-ti
@@ -177,8 +177,10 @@ debug_tools:
   vendor: Infineon
   type: debug_server
   group: Openocds/Infineon
+  # PSoC 4/6, BLE modules, Traveo T2G, CYW20829, PSOC Control C3, PSOC Edge and XMC7000, not the
+  # XMC4000: OpenOCD Zephyr debugs it.
   needed-for:
-    vendors: [infineon, cypress]
+    socs: ["cy8c*", "cyble*", "cyt*", "cyw20829*", "psc3*", "pse84*", "xmc7*"]
   root: true
   no_edit: true
   # Explicitly points to the command dir used by the panel and env.yml.

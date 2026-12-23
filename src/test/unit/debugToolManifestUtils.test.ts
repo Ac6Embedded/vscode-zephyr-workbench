@@ -4,7 +4,7 @@ import path from 'path';
 import yaml from 'yaml';
 import {
   buildAliasProbeTool,
-  findAliasBoardMismatch,
+  findAliasSocMismatch,
   findDebugToolIdsForRunner,
   getConfiguredDebugToolPath,
   getDefaultToolIdForAlias,
@@ -89,37 +89,39 @@ describe('debugToolManifestUtils', () => {
   });
 });
 
-describe('board that needs a vendor OpenOCD', () => {
+describe('SoC that needs a vendor OpenOCD', () => {
   const withDefault = (tool: string) => ({ runners: { openocd: { default: tool } } });
-  const neededFor = (board: { vendor?: string; soc?: string }, defaultTool = 'openocd-zephyr') =>
-    findAliasBoardMismatch(SHIPPED, withDefault(defaultTool), 'openocd', board)?.needed.tool;
+  const neededFor = (soc: string, defaultTool = 'openocd-zephyr') =>
+    findAliasSocMismatch(SHIPPED, withDefault(defaultTool), 'openocd', soc)?.needed.tool;
 
-  it('names the vendor OpenOCD for Espressif and Infineon boards', () => {
-    assert.equal(neededFor({ vendor: 'espressif', soc: 'esp32' }), 'openocd-esp32');
-    assert.equal(neededFor({ vendor: 'infineon', soc: 'pse846gps2dbzc4a' }), 'openocd-modustoolbox');
-    assert.equal(neededFor({ vendor: 'cypress', soc: 'cy8c6247bzi_d54' }), 'openocd-modustoolbox');
+  it('names the vendor OpenOCD of the SoC', () => {
+    const needed: Record<string, string[]> = {
+      'openocd-esp32': ['esp32', 'esp32s3', 'ESP32C6'],
+      'openocd-modustoolbox': [
+        'cy8c4149azi_s598', 'cy8c6247', 'cyble_416045_02', 'cyt4bfbche', 'cyw20829b0lkml', 'psc3m5fds2afq1', 'pse846gps2dbzc4a', 'xmc7200d_e272k8384',
+      ],
+      'openocd-ti': ['mspm0g3507', 'MSPM0L2228', 'mspm33c321a', 'am13e23019', 'am2434', 'cc2340r5', 'cc2755r10', 'cc3551e'],
+    };
+    for (const [tool, socs] of Object.entries(needed)) {
+      for (const soc of socs) {
+        assert.equal(neededFor(soc), tool, soc);
+      }
+    }
   });
 
-  it('names OpenOCD TI only for the TI SoCs OpenOCD Zephyr cannot debug', () => {
-    for (const soc of ['mspm0g3507', 'MSPM0L2228', 'mspm33c321a', 'am13e23019', 'am2434']) {
-      assert.equal(neededFor({ vendor: 'ti', soc }), 'openocd-ti', soc);
-    }
-    for (const soc of ['cc1312r', 'cc2652r', 'cc3220sf', 'msp432p401r', 'ti_tm4c123gh6pm', 'am6254']) {
-      assert.equal(neededFor({ vendor: 'ti', soc }), undefined, soc);
+  it('names none for the SoCs OpenOCD Zephyr debugs, also of these vendors', () => {
+    for (const soc of ['cc1312r', 'cc2652r', 'cc3220sf', 'msp432p401r', 'ti_tm4c123gh6pm', 'am6254', 'xmc4500', 'stm32u385xx', 'nrf52840']) {
+      assert.equal(neededFor(soc), undefined, soc);
     }
   });
 
-  it('stays quiet when the default is the right one, the board needs nothing, or the default is a custom build', () => {
-    assert.equal(neededFor({ vendor: 'espressif', soc: 'esp32' }, 'openocd-esp32'), undefined);
-    assert.equal(neededFor({ vendor: 'st', soc: 'stm32u385xx' }), undefined);
-    assert.equal(neededFor({}), undefined);
-    assert.equal(neededFor({ vendor: 'espressif', soc: 'esp32' }, 'openocd-custom'), undefined);
+  it('stays quiet when the default is the right one, or a custom build', () => {
+    assert.equal(neededFor('esp32', 'openocd-esp32'), undefined);
+    assert.equal(neededFor('esp32', 'openocd-custom'), undefined);
   });
 
   it('reports the default variant set instead, from env.yml or the manifest', () => {
-    const viaManifest = findAliasBoardMismatch(SHIPPED, undefined, 'openocd', { vendor: 'espressif' });
-    assert.equal(viaManifest?.current.tool, 'openocd-zephyr');
-    const viaEnv = findAliasBoardMismatch(SHIPPED, withDefault('openocd-xpack'), 'openocd', { vendor: 'infineon' });
-    assert.equal(viaEnv?.current.tool, 'openocd-xpack');
+    assert.equal(findAliasSocMismatch(SHIPPED, undefined, 'openocd', 'esp32')?.current.tool, 'openocd-zephyr');
+    assert.equal(findAliasSocMismatch(SHIPPED, withDefault('openocd-xpack'), 'openocd', 'cy8c6247')?.current.tool, 'openocd-xpack');
   });
 });
