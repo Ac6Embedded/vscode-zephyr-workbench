@@ -1,7 +1,9 @@
 import * as vscode from 'vscode';
 import { GlobalZephyrSdkInstallation } from '../../models/ToolchainInstallations';
+import { compareVersions } from '../versionUtils';
 import { detectGlobalSdks, getGlobalSourcesForPath, GlobalSdkSource } from './globalSdkUtils';
-import { checkSdkCompatibility } from './sdkCompatUtils';
+import { checkSdkCompatibility, isSdkAcceptedByBuild } from './sdkCompatUtils';
+import { normalizeSdkPathKey } from './sdkPathKey';
 
 // Cached detection results. Synchronous accessors are required because several
 // consumers (ZephyrApplication.parseSettings, tree item constructors) are
@@ -79,6 +81,24 @@ export function resolveGlobalSdkForZephyr(zephyrBasePath: string | undefined): G
   }
   const partial = cachedGlobalSdks.find((_, i) => verdicts[i] === 'partial');
   return partial ?? cachedGlobalSdks[0];
+}
+
+/**
+ * Whether a build set to 'global' is certain to use this SDK, detected or about
+ * to be installed. CMake takes the newest SDK the Zephyr tree accepts, whatever
+ * the compatibility matrix says of it, and only looks in ZEPHYR_SDK_INSTALL_DIR
+ * when that variable is set. Two SDKs of the same version leave a doubt.
+ */
+export function isCertainGlobalPick(sdkPath: string, version: string, zephyrBasePath: string): boolean {
+  const key = normalizeSdkPathKey(sdkPath);
+  const imposedPath = process.env.ZEPHYR_SDK_INSTALL_DIR;
+  if (imposedPath) {
+    return normalizeSdkPathKey(imposedPath) === key;
+  }
+  return !cachedGlobalSdks.some(other =>
+    normalizeSdkPathKey(other.rootUri.fsPath) !== key
+    && compareVersions(other.version, version) >= 0
+    && isSdkAcceptedByBuild(other.version, zephyrBasePath));
 }
 
 /**

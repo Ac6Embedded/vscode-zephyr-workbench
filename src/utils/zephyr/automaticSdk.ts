@@ -2,19 +2,20 @@
 // set to the global Zephyr SDK, and the SDK its Zephyr tree and board need is
 // made available: the compatible global SDK is used as is or completed with
 // the board's toolchain, otherwise the minimal SDK of the recommended version
-// is installed globally with that toolchain only.
+// is installed globally with that toolchain only. When a build set to the global
+// SDK could take another one, the application gets the path of this SDK instead.
 
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { GlobalZephyrSdkInstallation, PendingGlobalZephyrSdkInstallation, ZephyrSdkInstallation } from '../../models/ToolchainInstallations';
+import { GlobalZephyrSdkInstallation, ZephyrSdkInstallation } from '../../models/ToolchainInstallations';
 import type { WestWorkspace } from '../../models/WestWorkspace';
 import type { ZephyrBoard } from '../../models/ZephyrBoard';
 import { applyIntelliSenseCompilerPathToFolder } from '../intellisense/intellisenseSync';
 import type { IntelliSenseProviderId } from '../intellisense/providerAvailability';
 import { compareVersions } from '../versionUtils';
-import { refreshGlobalSdkDetection, resolveGlobalSdkForZephyr } from './globalSdkService';
+import { isCertainGlobalPick, refreshGlobalSdkDetection, resolveGlobalSdkForZephyr } from './globalSdkService';
 import { checkSdkCompatibility, listMatrixSdkVersions, readRecommendedSdkVersion, SdkCompatVerdict } from './sdkCompatUtils';
 import { GlobalSdkInstallPlan, planGlobalSdkInstall, runGlobalSdkInstall } from './toolchainInstall';
 import { canRunWestSdk, WestSdkInstallError } from './westSdkRunner';
@@ -222,6 +223,26 @@ export function findSocToolchainName(zephyrBase: string, board: ZephyrBoard): st
   return resolveSocToolchainName(kconfig, soc, board.cpuCluster);
 }
 
+/** Whether the board has an ARCv3 processor, which the defconfig beside its twister file tells. */
+function isArcV3(board: ZephyrBoard): boolean {
+  if (board.arch !== 'arc' || !board.yamlFileUri) {
+    return false;
+  }
+  try {
+    return /^CONFIG_ISA_ARCV3=y\s*$/m.test(fs.readFileSync(board.yamlFileUri.fsPath.replace(/\.yaml$/i, '_defconfig'), 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
+/** The SDK GNU toolchains a board of this Zephyr tree needs. For Xtensa and ARC, the arch alone does not tell. */
+export function findBoardGnuToolchains(zephyrBase: string, board: ZephyrBoard): string[] | undefined {
+  if (board.arch === 'xtensa') {
+    return automaticGnuToolchains(board.arch, findSocToolchainName(zephyrBase, board));
+  }
+  return automaticGnuToolchains(isArcV3(board) ? 'arc64' : board.arch);
+}
+
 // Choosing and installing (VS Code)
 
 /** The download left once the application exists. */
@@ -229,13 +250,11 @@ export interface AutomaticSdkInstall {
   plan: GlobalSdkInstallPlan;
   /** GNU toolchains (package names) the board needs; empty for posix. */
   toolchains: string[];
-  arch: string;
-  socToolchainName?: string;
 }
 
 export interface AutomaticSdkChoice {
-  /** The toolchain the application is created with: always a global SDK. */
-  toolchain: GlobalZephyrSdkInstallation;
+  /** The toolchain the application is created with: the global SDK, or its path (see toApplicationSdk). */
+  toolchain: ZephyrSdkInstallation;
   /** Undefined when the SDK is ready. */
   install?: AutomaticSdkInstall;
 }
@@ -262,14 +281,29 @@ function showHostToolsFallback(): void {
 }
 
 /**
+ * An SDK as the application stores it: 'global', or its path when a build set to
+ * 'global' could take another SDK. `pending` describes one still to be installed.
+ */
+function toApplicationSdk(
+  sdkPath: string,
+  version: string,
+  zephyrBase: string,
+  pending?: { version: string; gnuToolchainIds: string[] },
+): ZephyrSdkInstallation {
+  const uri = vscode.Uri.file(sdkPath);
+  return isCertainGlobalPick(sdkPath, version, zephyrBase)
+    ? new GlobalZephyrSdkInstallation(uri, pending)
+    : new ZephyrSdkInstallation(uri, pending);
+}
+
+/**
  * Decide what the Automatic toolchain uses for this west workspace and board.
  * Returns undefined, after telling the user why, when it cannot decide: the
  * wizard stays open so another toolchain can be picked.
  */
 export async function chooseAutomaticSdk(westWorkspace: WestWorkspace, board: ZephyrBoard): Promise<AutomaticSdkChoice | undefined> {
   const zephyrBase = westWorkspace.kernelUri.fsPath;
-  const socToolchainName = board.arch === 'xtensa' ? findSocToolchainName(zephyrBase, board) : undefined;
-  const toolchains = automaticGnuToolchains(board.arch, socToolchainName);
+  const toolchains = findBoardGnuToolchains(zephyrBase, board);
   if (!toolchains) {
     showAddToolchainFallback(`The Automatic toolchain cannot tell which GNU toolchain the board ${board.identifier} needs. Pick a toolchain, or add one with Add Toolchain.`);
     return undefined;
@@ -283,7 +317,7 @@ export async function chooseAutomaticSdk(westWorkspace: WestWorkspace, board: Ze
   const plan = planAutomaticSdk(toolchains, compatibleSdk?.getInstalledGnuToolchains().map(toolchain => toolchain.name));
 
   if (compatibleSdk && plan.kind === 'ready') {
-    return { toolchain: compatibleSdk };
+    return { toolchain: toApplicationSdk(compatibleSdk.rootUri.fsPath, compatibleSdk.version, zephyrBase) };
   }
   if (compatibleSdk && plan.kind === 'add-toolchains') {
     const install = await planGlobalSdkInstall({
@@ -294,7 +328,10 @@ export async function chooseAutomaticSdk(westWorkspace: WestWorkspace, board: Ze
       llvm: false,
       hostTools: false,
     });
-    return { toolchain: compatibleSdk, install: { plan: install, toolchains, arch: board.arch, socToolchainName } };
+    return {
+      toolchain: toApplicationSdk(compatibleSdk.rootUri.fsPath, compatibleSdk.version, zephyrBase),
+      install: { plan: install, toolchains },
+    };
   }
 
   const version = pickSdkVersionToInstall(
@@ -319,8 +356,8 @@ export async function chooseAutomaticSdk(westWorkspace: WestWorkspace, board: Ze
     hostTools: false,
   });
   return {
-    toolchain: new PendingGlobalZephyrSdkInstallation(vscode.Uri.file(install.sdkPath), version, toolchains),
-    install: { plan: install, toolchains, arch: board.arch, socToolchainName },
+    toolchain: toApplicationSdk(install.sdkPath, version, zephyrBase, { version, gnuToolchainIds: toolchains }),
+    install: { plan: install, toolchains },
   };
 }
 
@@ -333,6 +370,12 @@ function describeAutomaticInstall(install: AutomaticSdkInstall): string {
   return toolchains.length > 0
     ? `Installing the Zephyr SDK ${plan.version} (minimal, ${toolchains.join(', ')}) globally`
     : `Installing the Zephyr SDK ${plan.version} (minimal) globally`;
+}
+
+/** What an application kept after a cancelled or failed install still needs. */
+function describeKeptApplication(appName: string, install: AutomaticSdkInstall): string {
+  const toolchains = install.toolchains.length > 0 ? ` with ${install.toolchains.join(', ')}` : '';
+  return `'${appName}' was kept: before it builds, it needs the Zephyr SDK ${install.plan.version}${toolchains} (Add Toolchain, Destination: Global).`;
 }
 
 /** The application an Automatic install completes. */
@@ -352,7 +395,7 @@ async function syncIntelliSenseWithSdk(app: AutomaticSdkApplication, sdkPath: st
   await applyIntelliSenseCompilerPathToFolder(
     app.settingsFolder,
     app.intellisenseProvider,
-    sdk.getCompilerPath(install.arch, install.socToolchainName),
+    sdk.getCompilerPath(install.toolchains[0]),
   );
 }
 
@@ -389,11 +432,11 @@ export async function installAutomaticSdk(
       await refreshGlobalSdkDetection();
       onSdkChanged();
       if (e instanceof WestSdkInstallError && e.kind === 'cancelled') {
-        vscode.window.showInformationMessage(`Zephyr SDK install cancelled. '${appName}' was kept: it needs a Zephyr SDK before it builds (Add Toolchain, Destination: Global).`);
+        vscode.window.showInformationMessage(`Zephyr SDK install cancelled. ${describeKeptApplication(appName, install)}`);
         return;
       }
       const message = e instanceof Error ? e.message : String(e);
-      vscode.window.showErrorMessage(`The Automatic Zephyr SDK install failed: ${message} '${appName}' was kept: it needs a Zephyr SDK before it builds (see the Zephyr Workbench output for details).`);
+      vscode.window.showErrorMessage(`The Automatic Zephyr SDK install failed: ${message} ${describeKeptApplication(appName, install)}`);
     }
   });
 }

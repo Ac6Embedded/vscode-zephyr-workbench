@@ -5,6 +5,8 @@
 
 import * as vscode from 'vscode';
 import { ZEPHYR_WORKBENCH_LIST_RUST_TOOLCHAINS_SETTING_KEY, ZEPHYR_WORKBENCH_SETTING_SECTION_KEY } from '../../constants';
+import type { ZephyrSdkInstallation } from '../../models/ToolchainInstallations';
+import { removeDirectory } from '../utils';
 import { unregisterArmGnuToolchain } from './armGnuToolchainUtils';
 import { refreshGlobalSdkDetection } from './globalSdkService';
 import { removeCmakeRegistryEntriesForSdk } from './globalSdkUtils';
@@ -68,6 +70,28 @@ export async function deleteZephyrSdkFiles(sdkPath: string, opts: {
   const registryEntriesRemoved = await removeCmakeRegistryEntriesForSdk(sdkPath);
   await refreshGlobalSdkDetection();
   return { removal, registryEntriesRemoved, unregistered };
+}
+
+/**
+ * Delete the toolchains an interrupted setup script left incomplete in an SDK,
+ * among those `isWanted` names (`llvm` for the LLVM one). The script skips a
+ * toolchain whose folder exists, so it would never complete them. The archive
+ * goes last: while it is there, the toolchain is known to be incomplete.
+ */
+export async function removeIncompleteToolchains(
+  sdk: ZephyrSdkInstallation,
+  isWanted: (toolchain: string) => boolean,
+): Promise<void> {
+  for (const { name, toolchainPath, archivePath } of sdk.getIncompleteToolchains()) {
+    if (!isWanted(name)) {
+      continue;
+    }
+    for (const target of [toolchainPath, archivePath]) {
+      if (await removeDirectory(target) === 'busy') {
+        throw new Error(`Could not delete ${target}, left by an interrupted install, because it is in use.`);
+      }
+    }
+  }
 }
 
 /** Unregister an Arm GNU Toolchain (as `unregister` says, itself by default), then delete its folder. */

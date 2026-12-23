@@ -5,13 +5,18 @@
 // refuses every URL, which stops a run right where its first download starts.
 
 import { strict as assert } from 'assert';
+import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { ZephyrSdkInstallation } from '../../models/ToolchainInstallations';
+import { getManagedVenvWestPath } from '../../utils/installUtils';
+import { refreshGlobalSdkDetection } from '../../utils/zephyr/globalSdkService';
 import {
-  globalSdkComponents, installSdkToLocation, installStandaloneRustToolchain, planRustLlvm, rustCToolchainLinkError,
-  sdkLlvmUrl, ToolchainInstallContext,
+  addGnuToolchainsToSdk, globalSdkComponents, installSdkToLocation, installStandaloneRustToolchain, planGlobalSdkInstall,
+  planRustLlvm, runGlobalSdkInstall, rustCToolchainLinkError, sdkLlvmUrl, ToolchainInstallContext,
 } from '../../utils/zephyr/toolchainInstall';
+import { WestSdkInstallError } from '../../utils/zephyr/westSdkRunner';
 import { deleteArmGnuToolchainFiles, deleteRustToolchainFiles, deleteZephyrSdkFiles } from '../../utils/zephyr/toolchainRemoval';
 import { getSdkHostTarget } from '../../utils/zephyr/sdkUtils';
 import { buildLlvmDownloadUrl, getLlvmTopLevelDirName } from '../../utils/zephyr/rustToolchainUtils';
@@ -259,5 +264,225 @@ describe('utils/zephyr/toolchainRemoval', () => {
     await assert.rejects(deleteArmGnuToolchainFiles(kept, { remove: dir => fs.rmSync(dir, { recursive: true }) }), /is not found/);
     assert.ok(fs.existsSync(kept));
     fs.rmSync(kept, { recursive: true });
+  });
+});
+
+// west and the setup script of the SDK are replaced by scripts that leave files the
+// way they do: west unpacks the SDK in a temporary folder, the setup script unpacks a
+// toolchain next to its archive, which it deletes last, and skips a folder that exists.
+describe('an interrupted global SDK install', function () {
+  this.timeout(25000);
+  const ARM = 'arm-zephyr-eabi';
+  const RISCV = 'riscv64-zephyr-elf';
+  const VERSION = '98.0.0';
+  const archiveOf = (toolchain: string) => `toolchain_gnu_linux-x86_64_${toolchain}.tar.xz`;
+  const SETUP_SCRIPT = `#!/bin/sh
+cd "$(dirname "$0")"
+while [ $# -gt 0 ]; do
+  case $1 in
+    -c) mkdir -p "$HOME/.cmake/packages/Zephyr-sdk"; echo "$PWD/cmake" > "$HOME/.cmake/packages/Zephyr-sdk/test";;
+    -t) shift
+      if [ ! -d "gnu/$1" ]; then
+        echo "Installing '$1'"
+        echo archive > "gnu/toolchain_gnu_linux-x86_64_$1.tar.xz"
+        mkdir "gnu/$1"
+        [ "$FAIL_AT" = "$1" ] && exit 21
+        [ "$STOP_AT" = "$1" ] && { echo "at $1"; sleep 30; }
+        echo complete > "gnu/$1/content"
+        rm "gnu/toolchain_gnu_linux-x86_64_$1.tar.xz"
+      fi;;
+  esac
+  shift
+done
+`;
+  // Called as: west sdk install --version <version> -b <base> -t <toolchain>... -H
+  const WEST_SCRIPT = `#!/bin/sh
+sdk="$6/zephyr-sdk-$4"
+mkdir "$6/tmpnew12345"
+echo archive > "$6/tmpnew12345/zephyr-sdk-$4_linux-x86_64_minimal.tar.xz"
+[ "$STOP_AT" = download ] && { echo "at download"; sleep 30; }
+cp -r "$HOME/template" "$sdk"
+rm -r "$6/tmpnew12345"
+"$sdk/setup.sh" -c
+shift 7
+for toolchain in "$@"; do
+  [ "$toolchain" = -H ] || "$sdk/setup.sh" -t "$toolchain" || exit 1
+done
+`;
+
+  const savedEnv = { HOME: process.env.HOME, ZEPHYR_SDK_INSTALL_DIR: process.env.ZEPHYR_SDK_INSTALL_DIR };
+  let savedUri: any;
+  let home: string;
+  let sdkRoot: string;
+  let output: string;
+
+  before(function () {
+    if (process.platform === 'win32') {
+      this.skip();
+    }
+  });
+
+  beforeEach(() => {
+    home = tempDir('interrupted');
+    process.env.HOME = home;
+    delete process.env.ZEPHYR_SDK_INSTALL_DIR;
+    savedUri = vscodeStub.Uri;
+    vscodeStub.Uri = class FakeUri {
+      constructor(readonly fsPath: string) {}
+      static file(fsPath: string) { return new FakeUri(fsPath); }
+      static joinPath(base: FakeUri, ...parts: string[]) { return new FakeUri(path.join(base.fsPath, ...parts)); }
+    };
+    sdkRoot = path.join(home, `zephyr-sdk-${VERSION}`);
+    output = '';
+    const template = path.join(home, 'template');
+    fs.mkdirSync(path.join(template, 'gnu'), { recursive: true });
+    fs.mkdirSync(path.join(template, 'cmake'));
+    fs.writeFileSync(path.join(template, 'sdk_version'), `${VERSION}\n`);
+    fs.writeFileSync(path.join(template, 'sdk_gnu_toolchains'), `${ARM}\n${RISCV}\n`);
+    fs.writeFileSync(path.join(template, 'setup.sh'), SETUP_SCRIPT, { mode: 0o755 });
+    const west = getManagedVenvWestPath(path.join(home, '.zephyr-workbench', '.venv'));
+    fs.mkdirSync(path.dirname(west), { recursive: true });
+    fs.writeFileSync(west, WEST_SCRIPT, { mode: 0o755 });
+  });
+
+  afterEach(async () => {
+    fs.rmSync(home, { recursive: true, force: true });
+    await refreshGlobalSdkDetection();
+    vscodeStub.Uri = savedUri;
+    delete process.env.FAIL_AT;
+    delete process.env.STOP_AT;
+    for (const [key, value] of Object.entries(savedEnv)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+  });
+
+  /** Run a global install of these toolchains, failing at one or cancelled at one ('download' for the SDK's own). */
+  async function install(toolchains: string[], interrupt: { failAt?: string; cancelAt?: string } = {}): Promise<string> {
+    process.env.FAIL_AT = interrupt.failAt ?? '';
+    process.env.STOP_AT = interrupt.cancelAt ?? '';
+    const listeners: Array<() => void> = [];
+    const token = {
+      isCancellationRequested: false,
+      onCancellationRequested: (listener: () => void) => { listeners.push(listener); return { dispose: () => undefined }; },
+    };
+    const extensionUri = vscodeStub.Uri.file(path.resolve(__dirname, '..', '..', '..'));
+    const context = { extensionUri, globalStorageUri: vscodeStub.Uri.file(path.join(home, 'storage')) } as never;
+    const plan = await planGlobalSdkInstall({ version: VERSION, installBase: home, sdkType: 'minimal', toolchains, llvm: false, hostTools: false });
+    return runGlobalSdkInstall(context, plan, undefined, token as never, text => {
+      output += text;
+      if (interrupt.cancelAt && output.includes(`at ${interrupt.cancelAt}`) && !token.isCancellationRequested) {
+        token.isCancellationRequested = true;
+        listeners.forEach(listener => listener());
+      }
+    });
+  }
+  const isKind = (kind: string) => (error: WestSdkInstallError) => error.kind === kind;
+  const gnuContent = () => fs.readdirSync(path.join(sdkRoot, 'gnu')).sort();
+  const registrations = () => fs.readdirSync(path.join(home, '.cmake', 'packages', 'Zephyr-sdk'));
+  const isComplete = (toolchain: string) => fs.existsSync(path.join(sdkRoot, 'gnu', toolchain, 'content'));
+
+  it('deletes the failed toolchain from an SDK that was there, so that a retry installs it', async () => {
+    await install([RISCV]);
+    await assert.rejects(install([ARM], { failAt: ARM }), isKind('setup-failed'));
+    assert.deepEqual(gnuContent(), [RISCV]);
+    await install([ARM]);
+    assert.deepEqual(gnuContent(), [ARM, RISCV]);
+    assert.ok(isComplete(ARM));
+  });
+
+  it('deletes an SDK it added without a complete toolchain, and its CMake registration', async () => {
+    await assert.rejects(install([ARM], { failAt: ARM }));
+    assert.ok(!fs.existsSync(sdkRoot));
+    assert.deepEqual(registrations(), []);
+  });
+
+  it('keeps an SDK that was there, even without any toolchain', async () => {
+    await install([]);
+    await assert.rejects(install([ARM], { failAt: ARM }));
+    assert.deepEqual(gnuContent(), []);
+    assert.deepEqual(registrations(), ['test']);
+  });
+
+  it('keeps an SDK it added with a complete toolchain, so that a retry only installs the others', async () => {
+    await assert.rejects(install([ARM, RISCV], { failAt: RISCV }));
+    assert.deepEqual(gnuContent(), [ARM]);
+    assert.deepEqual(registrations(), ['test']);
+    output = '';
+    await install([ARM, RISCV]);
+    assert.deepEqual(gnuContent(), [ARM, RISCV]);
+    assert.equal(output.trim(), `Installing '${RISCV}'`);
+  });
+
+  it('leaves nothing of a cancelled install, whether it was downloading the SDK or unpacking a toolchain', async () => {
+    // Left by an install this one knows nothing about.
+    const older = path.join(home, 'tmpold12345');
+    fs.mkdirSync(older);
+    fs.writeFileSync(path.join(older, `zephyr-sdk-${VERSION}_linux-x86_64_minimal.tar.xz`), '');
+    const before = fs.readdirSync(home).sort();
+    await assert.rejects(install([ARM], { cancelAt: 'download' }), isKind('cancelled'));
+    assert.deepEqual(fs.readdirSync(home).filter(entry => entry !== 'storage').sort(), before);
+    await assert.rejects(install([ARM], { cancelAt: ARM }), isKind('cancelled'));
+    assert.deepEqual(fs.readdirSync(home).filter(entry => !['storage', '.cmake'].includes(entry)).sort(), before);
+    assert.deepEqual(registrations(), []);
+  });
+
+  /** What closing the computer while the setup script unpacks a toolchain leaves. */
+  function leaveHalfUnpacked(toolchain: string, archive: 'whole' | 'damaged'): void {
+    const gnu = path.join(sdkRoot, 'gnu');
+    fs.mkdirSync(path.join(gnu, toolchain));
+    fs.writeFileSync(path.join(gnu, toolchain, 'content'), 'complete');
+    if (archive === 'whole') {
+      execFileSync('tar', ['-cf', archiveOf(toolchain), toolchain], { cwd: gnu });
+    } else {
+      fs.writeFileSync(path.join(gnu, archiveOf(toolchain)), 'not an archive');
+    }
+    fs.rmSync(path.join(gnu, toolchain, 'content'));
+  }
+
+  it('completes a toolchain left half unpacked from its archive, and downloads it only if that fails', async () => {
+    await install([RISCV]);
+    output = '';
+    leaveHalfUnpacked(ARM, 'whole');
+    await install([ARM]);
+    assert.ok(isComplete(ARM));
+    assert.equal(output, '');
+
+    fs.rmSync(path.join(sdkRoot, 'gnu', ARM), { recursive: true });
+    leaveHalfUnpacked(ARM, 'damaged');
+    await install([ARM]);
+    assert.ok(isComplete(ARM));
+    assert.equal(output.trim(), `Installing '${ARM}'`);
+    assert.deepEqual(gnuContent(), [ARM, RISCV]);
+  });
+
+  it('lets the Toolchains view add a toolchain that was left half unpacked', async function () {
+    if (!getSdkHostTarget()) {
+      this.skip();
+    }
+    await install([RISCV]);
+    leaveHalfUnpacked(ARM, 'whole');
+    const archive = fs.readFileSync(path.join(sdkRoot, 'gnu', archiveOf(ARM)));
+    const savedFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(archive)) as typeof fetch;
+    try {
+      const sdk = new ZephyrSdkInstallation(vscodeStub.Uri.file(sdkRoot));
+      const context = { globalStorageUri: vscodeStub.Uri.file(path.join(home, 'storage')) } as never;
+      await addGnuToolchainsToSdk({ ...recordingContext([]), context, hooks: undefined }, sdk, ['arm']);
+      assert.ok(isComplete(ARM));
+      assert.deepEqual(sdk.getInstalledGnuToolchains().map(toolchain => toolchain.name), [ARM, RISCV]);
+    } finally {
+      globalThis.fetch = savedFetch;
+    }
+  });
+
+  it('does not touch an incomplete toolchain it was not asked for', async () => {
+    await install([RISCV]);
+    leaveHalfUnpacked(ARM, 'whole');
+    await assert.rejects(install([RISCV, 'arc-zephyr-elf'], { failAt: 'arc-zephyr-elf' }));
+    assert.deepEqual(gnuContent(), [ARM, RISCV, archiveOf(ARM)]);
   });
 });

@@ -87,22 +87,36 @@ export function normalizeZephyrSdkVariant(
   return 'zephyr';
 }
 
+// The archives the SDK's setup script downloads, such as
+// toolchain_gnu_linux-x86_64_arm-zephyr-eabi.tar.xz (without gnu_ before SDK 1.0)
+// and toolchain_llvm_linux-x86_64.tar.xz.
+const GNU_TOOLCHAIN_ARCHIVE = /^toolchain_(?:gnu_)?(?:linux|macos|windows)-(?:x86_64|aarch64)_(.+)\.(?:tar\.xz|7z)$/;
+const LLVM_TOOLCHAIN_ARCHIVE = /^toolchain_llvm_.+\.(?:tar\.xz|7z)$/;
+
+function listFiles(dir: string): string[] {
+  try {
+    return fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+}
+
 export class ZephyrSdkInstallation {
   version!: string;
   gnuToolchainIds!: string[];
 
   /**
-   * `known` describes an SDK that is not on disk yet (one about to be
+   * `pending` describes an SDK that is not on disk yet (one about to be
    * installed): its version and toolchains are taken from it instead of the
-   * SDK's own files.
+   * SDK's own files, and it has no compiler yet.
    */
   constructor(
     public rootUri: vscode.Uri,
-    known?: { version: string; gnuToolchainIds: string[] },
+    private readonly pending?: { version: string; gnuToolchainIds: string[] },
   ) {
-    if (known) {
-      this.version = known.version;
-      this.gnuToolchainIds = [...known.gnuToolchainIds];
+    if (pending) {
+      this.version = pending.version;
+      this.gnuToolchainIds = [...pending.gnuToolchainIds];
       return;
     }
     this.parseVersion();
@@ -154,9 +168,10 @@ export class ZephyrSdkInstallation {
    * The GNU toolchains actually present on disk for this SDK. The manifest file
    * (`sdk_gnu_toolchains`/`sdk_toolchains`) lists every toolchain the SDK knows
    * about, but a minimal install only extracts a subset — so the ground truth is
-   * the set of `*-zephyr-elf`/`*-zephyr-eabi` directories under the toolchains
-   * root (a `gnu/` subdir on newer SDKs, the SDK root on older ones). Returns each
-   * toolchain's directory name and absolute path, sorted by name.
+   * the set of `*-zephyr-elf`/`*-zephyr-eabi` directories (`*_zephyr-elf` for
+   * Xtensa) under the toolchains root (a `gnu/` subdir on newer SDKs, the SDK root
+   * on older ones), without the incomplete ones. Returns each toolchain's
+   * directory name and absolute path, sorted by name.
    */
   public getInstalledGnuToolchains(): { name: string; toolchainPath: string }[] {
     const root = this.gnuToolchainsRootPath;
@@ -166,10 +181,29 @@ export class ZephyrSdkInstallation {
     } catch {
       return [];
     }
+    const incomplete = new Set(this.getIncompleteToolchains().map(toolchain => toolchain.name));
     return entries
-      .filter(entry => entry.isDirectory() && /-zephyr-(elf|eabi)$/.test(entry.name))
+      .filter(entry => entry.isDirectory() && /[-_]zephyr-(elf|eabi)$/.test(entry.name) && !incomplete.has(entry.name))
       .map(entry => ({ name: entry.name, toolchainPath: path.join(root, entry.name) }))
       .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /**
+   * The toolchains an interrupted setup script left in this SDK (`llvm` for the
+   * LLVM one). The script unpacks an archive next to the toolchain and deletes it
+   * last: while the archive is there, the toolchain is not or only partly unpacked.
+   */
+  public getIncompleteToolchains(): { name: string; toolchainPath: string; archivePath: string }[] {
+    const gnuRoot = this.gnuToolchainsRootPath;
+    const root = this.rootUri.fsPath;
+    const gnu = listFiles(gnuRoot).flatMap(file => {
+      const name = GNU_TOOLCHAIN_ARCHIVE.exec(file)?.[1];
+      return name ? [{ name, toolchainPath: path.join(gnuRoot, name), archivePath: path.join(gnuRoot, file) }] : [];
+    });
+    const llvm = listFiles(root)
+      .filter(file => LLVM_TOOLCHAIN_ARCHIVE.test(file))
+      .map(file => ({ name: 'llvm', toolchainPath: path.join(root, 'llvm'), archivePath: path.join(root, file) }));
+    return [...gnu, ...llvm];
   }
 
   get name(): string {
@@ -217,6 +251,8 @@ export class ZephyrSdkInstallation {
       case 'microblaze':
       case 'microblazeel':
         return 'microblazeel-zephyr-elf';
+      case 'openrisc':
+        return 'or1k-zephyr-elf';
       case 'x86':
       case 'x86_64':
         return 'x86_64-zephyr-elf';
@@ -240,6 +276,9 @@ export class ZephyrSdkInstallation {
     socToolchain: string | undefined = undefined,
     variant: string = 'zephyr',
   ): string {
+    if (this.pending) {
+      return '';
+    }
     if (normalizeZephyrSdkVariant(variant, this) === 'zephyr/llvm') {
       return this.getLlvmCompilerPath();
     }
@@ -296,22 +335,6 @@ export class ZephyrSdkInstallation {
  * store the 'global' sentinel instead of the path where appropriate.
  */
 export class GlobalZephyrSdkInstallation extends ZephyrSdkInstallation {
-}
-
-/**
- * The global Zephyr SDK the Automatic toolchain is about to install, for the
- * application created before the download ends. It is stored as 'global' like
- * any global SDK; it has no compiler yet, so IntelliSense gets one only once
- * the SDK is there.
- */
-export class PendingGlobalZephyrSdkInstallation extends GlobalZephyrSdkInstallation {
-  constructor(rootUri: vscode.Uri, version: string, gnuToolchainIds: string[]) {
-    super(rootUri, { version, gnuToolchainIds });
-  }
-
-  public override getCompilerPath(): string {
-    return '';
-  }
 }
 
 export class IarToolchainInstallation {

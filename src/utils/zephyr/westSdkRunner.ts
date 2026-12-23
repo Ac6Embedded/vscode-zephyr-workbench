@@ -37,7 +37,7 @@ import {
   spawnCommandWithEnv,
 } from '../execUtils';
 import { getManagedVenvWestPath, managedVenvProcessEnv } from '../installUtils';
-import { getInternalDirRealPath } from '../utils';
+import { getInternalDirRealPath, removeDirectory } from '../utils';
 
 export interface WestSdkInstallOptions {
   /** SDK version, e.g. "0.17.4" (no leading v). */
@@ -459,6 +459,23 @@ export function canRunWestSdk(): boolean {
 }
 
 /**
+ * The temporary folders sdk.py downloads and unpacks this SDK version in, inside
+ * the install base (Python names them tmp<random>). Python deletes them, unless
+ * it is killed.
+ */
+async function findSdkTempDirs(installBase: string, version: string): Promise<string[]> {
+  const list = (dir: string) => fs.promises.readdir(dir).catch((): string[] => []);
+  const tempDirs: string[] = [];
+  for (const name of (await list(installBase)).filter(entry => entry.startsWith('tmp'))) {
+    const dir = path.join(installBase, name);
+    if ((await list(dir)).some(entry => entry.startsWith(`zephyr-sdk-${version}`))) {
+      tempDirs.push(dir);
+    }
+  }
+  return tempDirs;
+}
+
+/**
  * Run `west sdk install` from the materialized workspace. Resolves on exit 0 with
  * the expected SDK path (<installBase>/zephyr-sdk-<version>); throws
  * WestSdkInstallError otherwise.
@@ -471,7 +488,9 @@ export async function runWestSdkInstall(
   onOutput?: (text: string) => void,
 ): Promise<{ sdkPath: string }> {
   const output = getOutputChannel();
+  const installBase = options.installBase ?? os.homedir();
   const workspaceRoot = await ensureWestSdkWorkspace(context);
+  const earlierTempDirs = await findSdkTempDirs(installBase, options.version);
 
   if (token?.isCancellationRequested) {
     throw new WestSdkInstallError('cancelled', CANCELLED_MESSAGE);
@@ -494,7 +513,7 @@ export async function runWestSdkInstall(
   let escalation: NodeJS.Timeout | undefined;
   const cancellation = token?.onCancellationRequested(() => {
     cancelled = true;
-    output.appendLine('Install cancelled. A partial temporary directory may remain under the install base.');
+    output.appendLine(CANCELLED_MESSAGE);
     killProcessTree(child, 'SIGTERM');
     // Escalate if part of the tree survives the polite signal.
     escalation = setTimeout(() => {
@@ -527,6 +546,14 @@ export async function runWestSdkInstall(
     cancellation?.dispose();
   }
 
+  if (cancelled || exitCode !== 0) {
+    for (const dir of await findSdkTempDirs(installBase, options.version)) {
+      if (!earlierTempDirs.includes(dir) && await removeDirectory(dir).catch(() => 'busy') === 'busy') {
+        output.appendLine(`Could not delete the temporary folder ${dir}.`);
+      }
+    }
+  }
+
   if (cancelled) {
     throw new WestSdkInstallError('cancelled', CANCELLED_MESSAGE, tail.join('\n'));
   }
@@ -537,7 +564,6 @@ export async function runWestSdkInstall(
     throw new WestSdkInstallError(kind, USER_MESSAGES[kind], tailText);
   }
 
-  const installBase = options.installBase ?? os.homedir();
   const sdkPath = path.join(installBase, `zephyr-sdk-${options.version}`);
   if (!(await pathExists(path.join(sdkPath, 'sdk_version')))) {
     output.appendLine(`Note: ${path.join(sdkPath, 'sdk_version')} was not found after install; returning the expected SDK path anyway.`);
@@ -592,7 +618,7 @@ async function runSetupInvocation(
   let escalation: NodeJS.Timeout | undefined;
   const cancellation = token?.onCancellationRequested(() => {
     cancelled = true;
-    output.appendLine('SDK setup cancelled. The components it was adding may be incomplete.');
+    output.appendLine('SDK setup cancelled.');
     killProcessTree(child, 'SIGTERM');
     // Escalate if part of the tree survives the polite signal.
     escalation = setTimeout(() => {

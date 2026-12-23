@@ -8,13 +8,14 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { PendingGlobalZephyrSdkInstallation } from '../../models/ToolchainInstallations';
+import { GlobalZephyrSdkInstallation, ZephyrSdkInstallation } from '../../models/ToolchainInstallations';
 import { ZephyrBoard } from '../../models/ZephyrBoard';
 import type { WestWorkspace } from '../../models/WestWorkspace';
 import { buildDefaultApplicationSettings } from '../../providers/ZephyrTaskProvider';
+import { getManagedVenvWestPath } from '../../utils/installUtils';
 import {
-  automaticGnuToolchains, findSocToolchainName, isAutomaticToolchainValue, parseSocKconfig, pickSdkVersionToInstall,
-  planAutomaticSdk, resolveSocToolchainName,
+  automaticGnuToolchains, chooseAutomaticSdk, findBoardGnuToolchains, findSocToolchainName, isAutomaticToolchainValue,
+  parseSocKconfig, pickSdkVersionToInstall, planAutomaticSdk, resolveSocToolchainName,
 } from '../../utils/zephyr/automaticSdk';
 import { refreshGlobalSdkDetection } from '../../utils/zephyr/globalSdkService';
 import { planGlobalSdkInstall } from '../../utils/zephyr/toolchainInstall';
@@ -91,6 +92,25 @@ describe('utils/zephyr/automaticSdk', () => {
       assert.deepEqual(automaticGnuToolchains('riscv'), ['riscv64-zephyr-elf']);
       assert.deepEqual(automaticGnuToolchains('x86'), ['x86_64-zephyr-elf']);
       assert.deepEqual(automaticGnuToolchains('arc'), ['arc-zephyr-elf']);
+      assert.deepEqual(automaticGnuToolchains('openrisc'), ['or1k-zephyr-elf']);
+    });
+
+    it('takes the ARCv3 toolchain when the defconfig of the board says so', () => {
+      const boardDir = fs.mkdtempSync(path.join(os.tmpdir(), 'automaticSdk-arc-'));
+      const board = (name: string, defconfig?: string) => {
+        fs.writeFileSync(path.join(boardDir, `${name}.yaml`), `identifier: ${name}\narch: arc\n`);
+        if (defconfig !== undefined) {
+          fs.writeFileSync(path.join(boardDir, `${name}_defconfig`), defconfig);
+        }
+        return new ZephyrBoard(vscode.Uri.file(path.join(boardDir, `${name}.yaml`)));
+      };
+      try {
+        assert.deepEqual(findBoardGnuToolchains('/zephyr', board('hs6x', 'CONFIG_SMP=y\nCONFIG_ISA_ARCV3=y\n')), ['arc64-zephyr-elf']);
+        assert.deepEqual(findBoardGnuToolchains('/zephyr', board('hs', '# CONFIG_ISA_ARCV3=y\nCONFIG_SMP=y\n')), ['arc-zephyr-elf']);
+        assert.deepEqual(findBoardGnuToolchains('/zephyr', board('em')), ['arc-zephyr-elf']);
+      } finally {
+        fs.rmSync(boardDir, { recursive: true, force: true });
+      }
     });
 
     it('needs no GNU toolchain for posix, which builds with the host compiler', () => {
@@ -282,24 +302,143 @@ describe('utils/zephyr/automaticSdk', () => {
       assert.deepEqual(plan.components.setupGnuToolchains, ['riscv64-zephyr-elf']);
     });
 
-    it('stores the application as global with the zephyr toolchain, and has no compiler yet', () => {
-      const sdkRoot = path.join(home, 'zephyr-sdk-98.0.0');
-      const pending = new PendingGlobalZephyrSdkInstallation(vscode.Uri.file(sdkRoot), '98.0.0', ['arm-zephyr-eabi']);
-      assert.equal(pending.version, '98.0.0');
-      assert.equal(pending.getCompilerPath(), '');
-      assert.equal(pending.hasLlvmToolchain(), false);
+    it('stores the application as global, or with the path of the SDK, and has no compiler yet', () => {
+      const uri = vscode.Uri.file(path.join(home, 'zephyr-sdk-98.0.0'));
+      const pending = { version: '98.0.0', gnuToolchainIds: ['arm-zephyr-eabi'] };
+      for (const [sdk, stored] of [
+        [new GlobalZephyrSdkInstallation(uri, pending), 'global'],
+        [new ZephyrSdkInstallation(uri, pending), uri.fsPath],
+      ] as const) {
+        assert.equal(sdk.version, '98.0.0');
+        assert.equal(sdk.getCompilerPath('arm'), '');
+        assert.equal(sdk.hasLlvmToolchain(), false);
+        const settings = buildDefaultApplicationSettings(
+          { uri: vscode.Uri.file(path.join(home, 'app')), name: 'app', index: 0 },
+          { rootUri: vscode.Uri.file(path.join(home, 'west')) } as WestWorkspace,
+          ZephyrBoard.fromIdentifier('nucleo_u385rg_q'),
+          sdk,
+          { toolchainVariant: 'zephyr', pathMode: 'absolute' },
+          false,
+        );
+        assert.equal(settings.values.toolchain, 'zephyr');
+        assert.equal(settings.values.sdk, stored);
+      }
+    });
+  });
 
-      const appRoot = path.join(home, 'app');
-      const settings = buildDefaultApplicationSettings(
-        { uri: vscode.Uri.file(appRoot), name: 'app', index: 0 },
-        { rootUri: vscode.Uri.file(path.join(home, 'west')) } as WestWorkspace,
-        ZephyrBoard.fromIdentifier('nucleo_u385rg_q'),
-        pending,
-        { toolchainVariant: 'zephyr' },
-        false,
+  // CMake makes the final pick for an application set to 'global': the newest SDK
+  // the Zephyr tree accepts. Whatever Automatic prepares must be what the build uses.
+  describe('the SDK an application is created with', () => {
+    const vscodeStub = require('vscode') as Record<string, unknown>;
+    const savedEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, ZEPHYR_SDK_INSTALL_DIR: process.env.ZEPHYR_SDK_INSTALL_DIR };
+    let savedUri: unknown;
+    let home: string;
+
+    beforeEach(() => {
+      home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'automaticSdk-choice-')));
+      process.env.HOME = home;
+      process.env.USERPROFILE = home;
+      delete process.env.ZEPHYR_SDK_INSTALL_DIR;
+      // Reading the env script setting checks `scope instanceof vscode.Uri`, which needs a class.
+      savedUri = vscodeStub.Uri;
+      vscodeStub.Uri = class FakeUri {
+        constructor(readonly fsPath: string) {}
+        static file(fsPath: string) { return new FakeUri(fsPath); }
+        static joinPath(base: FakeUri, ...parts: string[]) { return new FakeUri(path.join(base.fsPath, ...parts)); }
+      };
+      // west is there, so an SDK can be installed.
+      const west = getManagedVenvWestPath(path.join(home, '.zephyr-workbench', '.venv'));
+      fs.mkdirSync(path.dirname(west), { recursive: true });
+      fs.writeFileSync(west, '');
+    });
+
+    afterEach(async () => {
+      fs.rmSync(home, { recursive: true, force: true });
+      await refreshGlobalSdkDetection();
+      vscodeStub.Uri = savedUri;
+      for (const [key, value] of Object.entries(savedEnv)) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
+      }
+    });
+
+    function addSdk(version: string, toolchains: string[], base = home): string {
+      const root = path.join(base, `zephyr-sdk-${version}`);
+      fs.mkdirSync(root, { recursive: true });
+      fs.writeFileSync(path.join(root, 'sdk_version'), `${version}\n`);
+      fs.writeFileSync(path.join(root, 'sdk_toolchains'), '');
+      toolchains.forEach(toolchain => fs.mkdirSync(path.join(root, toolchain)));
+      return root;
+    }
+
+    /** Automatic's choice for an Arm board, with a Zephyr tree of this version. */
+    async function choose(zephyr: { version: string; recommended?: string; minimum?: string }) {
+      const zephyrBase = path.join(home, `zephyr-${zephyr.version}`);
+      const [major, minor, patch] = zephyr.version.split('.');
+      fs.mkdirSync(path.join(zephyrBase, 'cmake', 'modules'), { recursive: true });
+      fs.writeFileSync(path.join(zephyrBase, 'VERSION'), `VERSION_MAJOR = ${major}\nVERSION_MINOR = ${minor}\nPATCHLEVEL = ${patch}\n`);
+      if (zephyr.recommended) {
+        fs.writeFileSync(path.join(zephyrBase, 'SDK_VERSION'), `${zephyr.recommended}\n`);
+      }
+      if (zephyr.minimum) {
+        fs.writeFileSync(path.join(zephyrBase, 'cmake', 'modules', 'FindHostTools.cmake'), `find_package(Zephyr-sdk ${zephyr.minimum})\n`);
+      }
+      const choice = await chooseAutomaticSdk(
+        { name: 'west', kernelUri: vscode.Uri.file(zephyrBase) } as WestWorkspace,
+        { identifier: 'nucleo_f401re', arch: 'arm' } as ZephyrBoard,
       );
-      assert.equal(settings.values.toolchain, 'zephyr');
-      assert.equal(settings.values.sdk, 'global');
+      assert.ok(choice);
+      return {
+        stored: choice.toolchain instanceof GlobalZephyrSdkInstallation ? 'global' : choice.toolchain.rootUri.fsPath,
+        version: choice.toolchain.version,
+        install: choice.install && (choice.install.plan.existingPath ? 'add' : 'new'),
+      };
+    }
+    const ZEPHYR_3_7 = { version: '3.7.0', recommended: '0.16.8', minimum: '0.16' };
+    const ZEPHYR_4_3 = { version: '4.3.0', recommended: '0.17.4', minimum: '0.16' };
+
+    it('is the global one when no other SDK is there, or only ones the build cannot take', async () => {
+      assert.deepEqual(await choose(ZEPHYR_4_3), { stored: 'global', version: '0.17.4', install: 'new' });
+      addSdk('0.16.8', []);
+      addSdk('1.0.1', ['arm-zephyr-eabi']);
+      // The older SDK is compatible: it is completed. A build asking for 0.16 refuses SDK 1.x.
+      assert.deepEqual(await choose(ZEPHYR_4_3), { stored: 'global', version: '0.16.8', install: 'add' });
+    });
+
+    it('is a path when the build would take a newer SDK the matrix rules out', async () => {
+      addSdk('0.17.4', ['riscv64-zephyr-elf']);
+      assert.deepEqual(await choose(ZEPHYR_3_7), { stored: path.join(home, 'zephyr-sdk-0.16.8'), version: '0.16.8', install: 'new' });
+      const compatible = addSdk('0.16.8', ['arm-zephyr-eabi']);
+      assert.deepEqual(await choose(ZEPHYR_3_7), { stored: compatible, version: '0.16.8', install: undefined });
+    });
+
+    it('is a path when another SDK has the same version, or the tree declares no minimum', async () => {
+      const first = addSdk('0.17.4', ['arm-zephyr-eabi']);
+      assert.equal((await choose({ version: '4.3.0', recommended: '0.17.4' })).stored, 'global');
+      addSdk('1.0.1', []);
+      assert.equal((await choose({ version: '4.3.0', recommended: '0.17.4' })).stored, first);
+      fs.rmSync(path.join(home, 'zephyr-sdk-1.0.1'), { recursive: true });
+      addSdk('0.17.4', ['arm-zephyr-eabi'], path.join(home, 'bin'));
+      assert.notEqual((await choose(ZEPHYR_4_3)).stored, 'global');
+    });
+
+    it('is global with ZEPHYR_SDK_INSTALL_DIR only when the variable names that SDK', async () => {
+      const older = addSdk('0.16.8', ['arm-zephyr-eabi']);
+      const newer = addSdk('0.17.4', ['arm-zephyr-eabi']);
+      process.env.ZEPHYR_SDK_INSTALL_DIR = `${newer}${path.sep}`;
+      assert.equal((await choose(ZEPHYR_4_3)).stored, 'global');
+      process.env.ZEPHYR_SDK_INSTALL_DIR = older;
+      assert.equal((await choose(ZEPHYR_4_3)).stored, newer);
+    });
+
+    it('completes a toolchain an interrupted install left half unpacked', async () => {
+      const sdk = addSdk('0.17.4', ['arm-zephyr-eabi']);
+      assert.equal((await choose(ZEPHYR_4_3)).install, undefined);
+      fs.writeFileSync(path.join(sdk, 'toolchain_linux-x86_64_arm-zephyr-eabi.tar.xz'), '');
+      assert.equal((await choose(ZEPHYR_4_3)).install, 'add');
     });
   });
 });
