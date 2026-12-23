@@ -73,7 +73,8 @@ function normalizeRunnerArgs(value: unknown): Record<string, string[]> {
 
   const result: Record<string, string[]> = {};
   for (const [runnerName, runnerArgs] of Object.entries(value)) {
-    const args = normalizeStringList(runnerArgs);
+    // A command line, not a set: an option given twice (`--gdb-init a --gdb-init b`) must stay twice.
+    const args = Array.isArray(runnerArgs) ? runnerArgs.filter(isNonEmptyString).map(normalizeString) : [];
     if (args.length > 0) {
       result[runnerName] = args;
     }

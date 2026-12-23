@@ -101,7 +101,7 @@ export class ZephyrWestServerDebugConfigurationProvider implements vscode.DebugC
     }
 
     if (WestRunner.extractRunner(config.debugServerArgs) === 'openocd') {
-      createOpenocdCfg(project, buildConfigName);
+      createOpenocdCfg(project, buildConfigName, config);
     }
 
     return config;

@@ -5,12 +5,13 @@ import yaml from 'yaml';
 import { parse as parseJsonc, ParseError } from 'jsonc-parser';
 import { ZEPHYR_APP_FILENAME, ZEPHYR_DIRNAME, ZEPHYR_WORKBENCH_PATH_TO_ENV_SCRIPT_SETTING_KEY, ZEPHYR_WORKBENCH_SETTING_SECTION_KEY } from "../../constants";
 import { Linkserver } from "../../debug/runners/Linkserver";
-import { Openocd } from "../../debug/runners/Openocd";
+import { Openocd, type OpenocdCore } from "../../debug/runners/Openocd";
 import { WestRunner } from "../../debug/runners/WestRunner";
 import { checkPyOCDTarget, classifyShell, concatCommands, dryRunInstallPyOCDPacks, expandEnvVariables, getConfiguredVenvPath, getConfiguredWorkbenchPath, getMissingPyOCDPacks, getPyOCDOutputChannel, getShell, getShellExe, getShellSetEnvCommand, getShellSourceCommand, installPyOCDTarget, makeConfiguredVariableResolver, normalizePathForShell, updatePyOCDPack } from '../execUtils';
 import { describePyOCDDownloadRetry, describePyOCDInstallFailure } from './pyocdTargetSetup';
 import { ZephyrApplication } from "../../models/ZephyrApplication";
 import { prependRustBinPath } from '../../models/ToolchainInstallations';
+import { getOptionValues } from '../argsTokenizer';
 import { findBoardByHierarchicalIdentifier, getSupportedBoards } from '../zephyr/boardDiscovery';
 import { findArmGnuToolchainInstallation, getWestWorkspace, deleteFolder, fileExists, tryGetZephyrSdkInstallation } from '../utils';
 import { resolveGlobalSdkForZephyr } from '../zephyr/globalSdkService';
@@ -1243,11 +1244,31 @@ function refreshStaleDebuggerPath(
   }
 }
 
-// Written next to the west wrapper, in the build configuration's debug folder.
-export function createOpenocdCfg(project: ZephyrApplication, buildConfigName?: string) {
+/**
+ * The core a launch entry debugs (Openocd.findCore): the one its own arguments
+ * pick, else the one the board gives the debugged domain, in its runners.yaml.
+ * None when the entry's debugger connects to another port than `--gdb-port`:
+ * the entry was edited to reach a core by its port, so every core must stay on
+ * the port OpenOCD gives it.
+ */
+function findOpenocdCore(project: ZephyrApplication, buildConfig: ZephyrBuildConfig, entry: any): OpenocdCore | undefined {
+  const args = typeof entry?.debugServerArgs === 'string' ? WestRunner.tokenizeArgs(entry.debugServerArgs) : [];
+  const gdbPort = getOptionValues(args, '--gdb-port').pop() ?? getDefaultGdbPort('openocd');
+  const debuggerAddress: string | undefined = getServerAddressFromConfig(entry);
+  if (debuggerAddress && !debuggerAddress.endsWith(`:${gdbPort}`)) {
+    return undefined;
+  }
+  const domain = getOptionValues(args, '--domain').pop() ?? path.basename(project.appRootPath);
+  const runnersYaml = readRunnersYamlForBuildDir(buildConfig.getBuildDir(project), domain);
+  return Openocd.findCore(args) ?? Openocd.findCore(runnersYaml?.runnerArgs.openocd ?? []);
+}
+
+// Written next to the west wrapper, in the build configuration's debug folder,
+// for the core `entry`, the launch configuration, debugs.
+export function createOpenocdCfg(project: ZephyrApplication, buildConfigName?: string, entry?: any) {
   const buildConfig = buildConfigName ? project.getBuildConfiguration(buildConfigName) : undefined;
   if (buildConfig) {
-    Openocd.createWorkaroundCfg(buildConfig.getInternalDebugDir(project));
+    Openocd.createWorkaroundCfg(buildConfig.getInternalDebugDir(project), findOpenocdCore(project, buildConfig, entry));
   }
 }
 
