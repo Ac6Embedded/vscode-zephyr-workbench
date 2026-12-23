@@ -4,6 +4,7 @@ import path from 'path';
 import yaml from 'yaml';
 import {
   buildAliasProbeTool,
+  findAliasSocMismatch,
   findDebugToolIdsForRunner,
   getConfiguredDebugToolPath,
   getDefaultToolIdForAlias,
@@ -85,5 +86,42 @@ describe('debugToolManifestUtils', () => {
     assert.equal(getConfiguredDebugToolPath({ runners: { jlink: { path: '/opt/jlink' } } }, 'jlink'), '/opt/jlink');
     assert.equal(getConfiguredDebugToolPath({ runners: { jlink: { path: '' } } }, 'jlink'), undefined);
     assert.equal(getConfiguredDebugToolPath(undefined, 'jlink'), undefined);
+  });
+});
+
+describe('SoC that needs a vendor OpenOCD', () => {
+  const withDefault = (tool: string) => ({ runners: { openocd: { default: tool } } });
+  const neededFor = (soc: string, defaultTool = 'openocd-zephyr') =>
+    findAliasSocMismatch(SHIPPED, withDefault(defaultTool), 'openocd', soc)?.needed.tool;
+
+  it('names the vendor OpenOCD of the SoC', () => {
+    const needed: Record<string, string[]> = {
+      'openocd-esp32': ['esp32', 'esp32s3', 'ESP32C6'],
+      'openocd-modustoolbox': [
+        'cy8c4149azi_s598', 'cy8c6247', 'cyble_416045_02', 'cyt4bfbche', 'cyw20829b0lkml', 'psc3m5fds2afq1', 'pse846gps2dbzc4a', 'xmc7200d_e272k8384',
+      ],
+      'openocd-ti': ['mspm0g3507', 'MSPM0L2228', 'mspm33c321a', 'am13e23019', 'am2434', 'cc2340r5', 'cc2755r10', 'cc3551e'],
+    };
+    for (const [tool, socs] of Object.entries(needed)) {
+      for (const soc of socs) {
+        assert.equal(neededFor(soc), tool, soc);
+      }
+    }
+  });
+
+  it('names none for the SoCs OpenOCD Zephyr debugs, also of these vendors', () => {
+    for (const soc of ['cc1312r', 'cc2652r', 'cc3220sf', 'msp432p401r', 'ti_tm4c123gh6pm', 'am6254', 'xmc4500', 'stm32u385xx', 'nrf52840']) {
+      assert.equal(neededFor(soc), undefined, soc);
+    }
+  });
+
+  it('stays quiet when the default is the right one, or a custom build', () => {
+    assert.equal(neededFor('esp32', 'openocd-esp32'), undefined);
+    assert.equal(neededFor('esp32', 'openocd-custom'), undefined);
+  });
+
+  it('reports the default variant set instead, from env.yml or the manifest', () => {
+    assert.equal(findAliasSocMismatch(SHIPPED, undefined, 'openocd', 'esp32')?.current.tool, 'openocd-zephyr');
+    assert.equal(findAliasSocMismatch(SHIPPED, withDefault('openocd-xpack'), 'openocd', 'cy8c6247')?.current.tool, 'openocd-xpack');
   });
 });

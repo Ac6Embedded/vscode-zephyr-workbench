@@ -28,6 +28,14 @@ export interface ManifestDebugTool extends DebugToolEntry {
   no_edit?: boolean;
   /** Set for J-Link: its install scripts download from SEGGER and accept the SEGGER terms of use. */
   ['segger-sources']?: Record<string, string>;
+  /** The SoCs, by name pattern, that need this variant of its alias, for example a vendor build of OpenOCD. */
+  ['needed-for']?: { socs?: string[] };
+}
+
+/** The variant of an alias a SoC needs, and the default variant that is set instead. */
+export interface AliasSocMismatch {
+  needed: ManifestDebugTool;
+  current: ManifestDebugTool;
 }
 
 /** A vendor pack of the manifest: a set of tools installed together. */
@@ -147,6 +155,45 @@ export function getDefaultToolIdForAlias(
   const manifestDefault = aliases(manifest).find(a => a.alias === alias)?.default;
   const firstAliasTool = tools(manifest).find(t => t.alias === alias)?.tool;
   return envData?.runners?.[alias]?.default || manifestDefault || firstAliasTool;
+}
+
+function matchesNamePattern(value: string, pattern: string): boolean {
+  const escaped = pattern.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');
+  return new RegExp(`^${escaped}$`, 'i').test(value);
+}
+
+/**
+ * A variant the user points at with a path of their own (such as a custom
+ * OpenOCD): the manifest neither installs nor detects it, so nothing tells
+ * which build it is.
+ */
+function isUserProvidedTool(tool: ManifestDebugTool): boolean {
+  const detectPaths = [tool['explicit-detect'], tool['auto-detect']]
+    .flatMap(byOs => Object.values(byOs ?? {}))
+    .flat()
+    .filter(pattern => typeof pattern === 'string' && pattern.trim().length > 0);
+  return isDebugToolDetectOnly(tool) && !tool.install_dir && detectPaths.length === 0;
+}
+
+/**
+ * The variant of `alias` the SoC needs (its manifest `needed-for`) when the
+ * default variant is another one. Undefined when the SoC needs no special
+ * variant, when the default is the one it needs, or when the default is a
+ * user-provided build that cannot be judged.
+ */
+export function findAliasSocMismatch(
+  manifest: DebugToolsManifest,
+  envData: DebugToolEnvData | undefined,
+  alias: string,
+  soc: string,
+): AliasSocMismatch | undefined {
+  const aliasTools = tools(manifest).filter(t => t.alias === alias);
+  const needed = aliasTools.find(t => t['needed-for']?.socs?.some(pattern => matchesNamePattern(soc.trim(), pattern)));
+  const current = aliasTools.find(t => t.tool === getDefaultToolIdForAlias(manifest, envData, alias));
+  if (!needed || !current || current.tool === needed.tool || isUserProvidedTool(current)) {
+    return undefined;
+  }
+  return { needed, current };
 }
 
 /**

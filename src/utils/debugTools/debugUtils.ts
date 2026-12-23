@@ -480,6 +480,19 @@ export function getQemuGdbPort(
 }
 
 /**
+ * The SoC of this build: the one it was configured for or, before that, the
+ * one the board identifier names, else the first one of the board.
+ */
+export function getBuildSocName(
+  project: ZephyrApplication,
+  buildConfig: ZephyrBuildConfig,
+  board?: ZephyrBoard,
+  domain?: string,
+): string | undefined {
+  return buildConfig.getKConfigValue(project, 'SOC', domain) || board?.soc || board?.getSocName();
+}
+
+/**
  * What the build tells about debugging it: board, runners, gdb and OpenOCD.
  * A missing build folder is configured in a temporary folder first, through a
  * VS Code task, so a caller that must not start one checks the folder first.

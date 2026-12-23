@@ -7,6 +7,7 @@ import { getDetectPlatform, findDetectedToolRoot, evaluateDetectPatterns } from 
 import type { DebugToolAliasEntry, DebugToolEntry } from './debugToolVersionUtils';
 import { compareVersions, getInternalDirRealPath } from '../utils';
 import { loadEnvYamlState } from '../env/envYamlFileUtils';
+import { findAliasSocMismatch } from './debugToolManifestUtils';
 
 interface DebugToolsManifest {
   debug_tools?: DebugToolEntry[];
@@ -30,6 +31,8 @@ export interface OpenocdSelectionInfo {
   defaultToolName?: string;
   cmakeOverridePath?: string;
   info: string;
+  /** Set when `soc` usually needs another OpenOCD than the default one. */
+  warning?: string;
 }
 
 function normalizePathSlashes(value: string): string {
@@ -206,6 +209,7 @@ function shouldShowOpenocdDefaultInfo(sdkVersion: string | undefined): boolean {
 export function getOpenocdSelectionInfo(
   project: { zephyrSdkVersion?: string },
   extensionUri?: vscode.Uri,
+  soc?: string,
 ): OpenocdSelectionInfo {
   const sdkVersion = project.zephyrSdkVersion?.trim();
   // "Legacy OpenOCD selection" refers to SDK 1.x behavior: the effective default OpenOCD tool
@@ -217,7 +221,8 @@ export function getOpenocdSelectionInfo(
   }
 
   const executableName = process.platform === 'win32' ? 'openocd.exe' : 'openocd';
-  const selection = getDebugToolAliasSelection('openocd', executableName, getDebugToolsYamlPath(extensionUri));
+  const debugToolsYamlPath = getDebugToolsYamlPath(extensionUri);
+  const selection = getDebugToolAliasSelection('openocd', executableName, debugToolsYamlPath);
   const defaultToolLabel = selection.defaultToolName
     ? `${selection.defaultToolName}${selection.defaultToolId ? ` (${selection.defaultToolId})` : ''}`
     : (selection.defaultToolId ?? 'unknown');
@@ -231,7 +236,22 @@ export function getOpenocdSelectionInfo(
       ? selection.executablePath
       : undefined,
     info: `Default: ${defaultToolLabel}`,
+    warning: soc ? getOpenocdSocWarning(debugToolsYamlPath, soc) : undefined,
   };
+}
+
+/**
+ * Which OpenOCD runs cannot be read from the binary (vendor builds do not say
+ * so in a reliable way), so this assumes the Install Runners default is the one
+ * in use and compares it with what the SoC needs. Hence a warning only.
+ */
+function getOpenocdSocWarning(debugToolsYamlPath: string, soc: string): string | undefined {
+  const mismatch = findAliasSocMismatch(loadDebugToolsManifest(debugToolsYamlPath), loadDebugEnvData(), 'openocd', soc);
+  if (!mismatch) {
+    return undefined;
+  }
+  const name = (tool: { tool: string; name?: string }) => tool.name?.trim() || tool.tool;
+  return `This board usually needs ${name(mismatch.needed)}, but the default OpenOCD is ${name(mismatch.current)}. You can change it in Install Runners.`;
 }
 
 export function getOpenocdBuildFlag(

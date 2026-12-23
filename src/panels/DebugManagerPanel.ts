@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { ZEPHYR_DOCS_BASE_URL } from '../constants';
 import { getUri } from "../utilities/getUri";
 import { getNonce } from "../utilities/getNonce";
-import { autoDetectSvdPath, createLaunchConfiguration as createDefaultConfiguration, getDebugLaunchConfigurationName, getDebugManagerLaunchConfiguration, getDebugRunners, getDebugSessionVenvPath, getDefaultDebugRunner, getQemuGdbPort, getRunner, setupPyOCDTarget, LaunchConfigurationArtifacts } from "../utils/debugTools/debugUtils";
+import { autoDetectSvdPath, createLaunchConfiguration as createDefaultConfiguration, getDebugLaunchConfigurationName, getBuildSocName, getDebugManagerLaunchConfiguration, getDebugRunners, getDebugSessionVenvPath, getDefaultDebugRunner, getQemuGdbPort, getRunner, setupPyOCDTarget, LaunchConfigurationArtifacts } from "../utils/debugTools/debugUtils";
 import { ZephyrApplication } from "../models/ZephyrApplication";
 import { getZephyrApplication } from '../utils/utils';
 import { WestRunner } from '../debug/runners/WestRunner';
@@ -16,6 +16,24 @@ import { readPanelStateFromConfig } from '../debug/backends/backendState';
 import { applyDebugSetup } from '../debug/debugSetup';
 import { KconfigManagerPanel } from './KconfigManagerPanel';
 import { ParsedDomainsYaml, readDomainsForBuildDir } from '../utils/zephyr/domainsYamlUtils';
+
+/** The hints shown under the runner: its default tool, the path found, and a warning about the board. */
+interface RunnerInfoText {
+  defaultInfo: string;
+  pathInfo: string;
+  warning: string;
+}
+
+const EMPTY_RUNNER_INFO: RunnerInfoText = { defaultInfo: '', pathInfo: '', warning: '' };
+
+/** The runner hints as the webview messages carry them. */
+function runnerInfoFields(info: RunnerInfoText): { runnerDefaultInfo: string; runnerDefaultPathInfo: string; runnerDefaultWarning: string } {
+  return {
+    runnerDefaultInfo: info.defaultInfo,
+    runnerDefaultPathInfo: info.pathInfo,
+    runnerDefaultWarning: info.warning,
+  };
+}
 
 export class DebugManagerPanel {
   public static currentPanel: DebugManagerPanel | undefined;
@@ -351,6 +369,7 @@ export class DebugManagerPanel {
                   <div>
                     <span id="runnerDefaultPathInfo" style="color: var(--vscode-descriptionForeground); font-size: calc(var(--type-ramp-base-font-size) - 2px);"></span>
                   </div>
+                  <div id="runnerDefaultWarning" class="combo-status warning" role="status" aria-live="polite"></div>
                 </div>
               </div>
 
@@ -391,7 +410,7 @@ export class DebugManagerPanel {
     // The nested helper functions below are plain functions (not arrows), so
     // they cannot see the class `this`; alias it for reading/writing panel state.
     const panel = this;
-    let currentOpenocdInfoText: { defaultInfo: string; pathInfo: string } = { defaultInfo: '', pathInfo: '' };
+    let currentOpenocdInfoText: RunnerInfoText = EMPTY_RUNNER_INFO;
     // Board/runner artifacts from the last configuration load, reused by the
     // J-Link device auto-detection so it never re-triggers a CMake probe.
     let currentArtifacts: LaunchConfigurationArtifacts | undefined;
@@ -454,21 +473,28 @@ export class DebugManagerPanel {
       return names.includes(parsed.defaultDomain) ? parsed.defaultDomain : names[0];
     };
 
-    const buildOpenocdInfoText = (project: ZephyrApplication | undefined, openocdPath?: string): { defaultInfo: string; pathInfo: string } => {
+    const buildOpenocdInfoText = (
+      project: ZephyrApplication | undefined,
+      buildConfig?: ZephyrBuildConfig,
+      domain?: string,
+      openocdPath?: string,
+    ): RunnerInfoText => {
       if (!project) {
-        return { defaultInfo: '', pathInfo: '' };
+        return EMPTY_RUNNER_INFO;
       }
-      const openocdInfo = getOpenocdSelectionInfo(project, this._extensionUri);
+      const soc = buildConfig ? getBuildSocName(project, buildConfig, currentArtifacts?.targetBoard, domain) : undefined;
+      const openocdInfo = getOpenocdSelectionInfo(project, this._extensionUri, soc);
       if (!openocdInfo.info) {
-        return { defaultInfo: '', pathInfo: '' };
+        return EMPTY_RUNNER_INFO;
       }
       return {
         defaultInfo: openocdInfo.info,
         pathInfo: openocdPath && openocdPath.trim().length > 0 ? `Detected Path: ${openocdPath.trim()}` : '',
+        warning: openocdInfo.warning ?? '',
       };
     };
 
-    const getRunnerInfo = (runnerName: string | undefined): { defaultInfo: string; pathInfo: string } => {
+    const getRunnerInfo = (runnerName: string | undefined): RunnerInfoText => {
       if (runnerName === 'openocd') {
         return currentOpenocdInfoText;
       }
@@ -476,9 +502,10 @@ export class DebugManagerPanel {
         return {
           defaultInfo: 'QEMU listens on TCP port 1234 by default (Kconfig option CONFIG_QEMU_GDBSERVER_LISTEN_DEV). Change this port only if your project overrides that option.',
           pathInfo: '',
+          warning: '',
         };
       }
-      return { defaultInfo: '', pathInfo: '' };
+      return EMPTY_RUNNER_INFO;
     };
 
     const getRunnerDetectionName = (runnerName: string | undefined, runnerLabel?: string): string => {
@@ -630,7 +657,7 @@ export class DebugManagerPanel {
       project: ZephyrApplication | undefined,
       runnerName: string | undefined,
       debugServerArgs?: string,
-    ): Promise<{ runnerLabel: string; runnerValue: string; runnerPath: string; runnerArgs: string; runnerDefaultInfo: string; runnerDefaultPathInfo: string; }> {
+    ): Promise<{ runnerLabel: string; runnerValue: string; runnerPath: string; runnerArgs: string; runnerInfo: RunnerInfoText; }> {
       const runnerInfo = getRunnerInfo(runnerName);
       const runnerValue = runnerName ?? '';
       const runner = runnerName ? getRunner(runnerName) : undefined;
@@ -641,8 +668,7 @@ export class DebugManagerPanel {
           runnerValue,
           runnerPath: '',
           runnerArgs: '',
-          runnerDefaultInfo: runnerInfo.defaultInfo,
-          runnerDefaultPathInfo: runnerInfo.pathInfo,
+          runnerInfo,
         };
       }
 
@@ -664,8 +690,7 @@ export class DebugManagerPanel {
         runnerValue,
         runnerPath: runner.serverPath ?? '',
         runnerArgs: runner.userArgs ?? '',
-        runnerDefaultInfo: runnerInfo.defaultInfo,
-        runnerDefaultPathInfo: runnerInfo.pathInfo,
+        runnerInfo,
       };
     }
 
@@ -673,16 +698,14 @@ export class DebugManagerPanel {
       runnerDetect: boolean,
       runnerName: string | undefined,
       runnerPath: string | undefined,
-      runnerDefaultInfo: string,
-      runnerDefaultPathInfo: string,
+      runnerInfo: RunnerInfoText,
     ) {
       webview.postMessage({
         command: 'updateRunnerDetect',
         runnerDetect: runnerDetect ? 'true' : 'false',
         runnerName: `${getRunnerDetectionName(runnerName)}`,
         runnerPath: `${runnerPath ?? ''}`,
-        runnerDefaultInfo: `${runnerDefaultInfo}`,
-        runnerDefaultPathInfo: `${runnerDefaultPathInfo}`,
+        ...runnerInfoFields(runnerInfo),
       });
     };
 
@@ -707,7 +730,7 @@ export class DebugManagerPanel {
                 this.buildConfig = undefined;
                 this.domain = undefined;
                 postDomainsHidden();
-                currentOpenocdInfoText = { defaultInfo: '', pathInfo: '' };
+                currentOpenocdInfoText = EMPTY_RUNNER_INFO;
                 // Do NOT post a "clear" updateConfig here. On panel open,
                 // `_setDefaultSelection` fires both `projectChanged` and
                 // `buildConfigChanged` back-to-back, and their async handlers
@@ -807,9 +830,9 @@ export class DebugManagerPanel {
                 }
                 // let runner auto-discover its executable
                 await runner.loadInternalArgs();
-                await updateRunnerDetect(runner, runnerInfo.defaultInfo, runnerInfo.pathInfo);
+                await updateRunnerDetect(runner, runnerInfo);
               } else {
-                postRunnerDetectState(false, runnerName, runnerPath, runnerInfo.defaultInfo, runnerInfo.pathInfo);
+                postRunnerDetectState(false, runnerName, runnerPath, runnerInfo);
               }
               postPyOCDTargetStatus(runnerName, this.project, this.buildConfig);
               break;
@@ -854,9 +877,9 @@ export class DebugManagerPanel {
               const runnerInfo = getRunnerInfo(runnerName);
               if(runner) {
                 runner.serverPath = message.runnerPath;
-                await updateRunnerDetect(runner, runnerInfo.defaultInfo, runnerInfo.pathInfo);
+                await updateRunnerDetect(runner, runnerInfo);
               } else {
-                postRunnerDetectState(false, runnerName, message.runnerPath, runnerInfo.defaultInfo, runnerInfo.pathInfo);
+                postRunnerDetectState(false, runnerName, message.runnerPath, runnerInfo);
               }
               break;
             }
@@ -957,7 +980,7 @@ export class DebugManagerPanel {
             webview.postMessage({ command: 'updateConfigError' });
           } else if (command === 'runnerChanged' || command === 'runnerPathChanged') {
             const runnerInfo = getRunnerInfo(message.runner);
-            postRunnerDetectState(false, message.runner, message.runnerPath, runnerInfo.defaultInfo, runnerInfo.pathInfo);
+            postRunnerDetectState(false, message.runner, message.runnerPath, runnerInfo);
           }
         }
       },
@@ -1003,7 +1026,7 @@ export class DebugManagerPanel {
         if(buildConfig) {
           [/* launchJson */, config, compatibleRunners, defaultDebugRunner, generatedOpenocdPath, currentArtifacts] = await getDebugManagerLaunchConfiguration(project, buildConfig, domain);
         }
-        currentOpenocdInfoText = buildOpenocdInfoText(project, generatedOpenocdPath);
+        currentOpenocdInfoText = buildOpenocdInfoText(project, buildConfig, domain, generatedOpenocdPath);
 
         // The stored launch entry is the source of truth for the backend
         // radio; the reader handles all three entry types without throwing.
@@ -1014,8 +1037,7 @@ export class DebugManagerPanel {
         let runnerValue = runnerName ?? '';
         let runnerPath = '';
         let runnerArgs = '';
-        let runnerDefaultInfo = '';
-        let runnerDefaultPathInfo = '';
+        let runnerInfo = EMPTY_RUNNER_INFO;
         if (state.backend === 'cortex-native') {
           const runner = runnerName ? getRunner(runnerName) : undefined;
           runnerLabel = runner?.label ?? '';
@@ -1030,7 +1052,7 @@ export class DebugManagerPanel {
             }
           }
         } else {
-          ({ runnerLabel, runnerValue, runnerPath, runnerArgs, runnerDefaultInfo, runnerDefaultPathInfo } = await getRunnerWebviewState(
+          ({ runnerLabel, runnerValue, runnerPath, runnerArgs, runnerInfo } = await getRunnerWebviewState(
             project,
             runnerName,
             state.debugServerArgs,
@@ -1058,8 +1080,7 @@ export class DebugManagerPanel {
           runnerValue: `${runnerValue}`,
           runnerPath: `${runnerPath}`,
           runnerArgs: `${runnerArgs}`,
-          runnerDefaultInfo: `${runnerDefaultInfo}`,
-          runnerDefaultPathInfo: `${runnerDefaultPathInfo}`,
+          ...runnerInfoFields(runnerInfo),
           device: `${state.device ?? ''}`,
           deviceInterface: `${state.deviceInterface ?? 'swd'}`,
           defaultGdbPort,
@@ -1078,7 +1099,7 @@ export class DebugManagerPanel {
       }
     }
 
-    async function updateRunnerDetect(runner: WestRunner, runnerDefaultInfo: string = '', runnerDefaultPathInfo: string = '') {
+    async function updateRunnerDetect(runner: WestRunner, runnerInfo: RunnerInfoText = EMPTY_RUNNER_INFO) {
       let found = false;
       try {
         found = await runner.detect();
@@ -1101,8 +1122,7 @@ export class DebugManagerPanel {
         runnerName: getRunnerDetectionName(runner.name, runner.label),
         runnerPath: runner.serverPath? runner.serverPath:'',
         runnerVersion: runnerVersion ?? '',
-        runnerDefaultInfo: `${runnerDefaultInfo}`,
-        runnerDefaultPathInfo: `${runnerDefaultPathInfo}`,
+        ...runnerInfoFields(runnerInfo),
       });
     }
 
@@ -1148,7 +1168,7 @@ export class DebugManagerPanel {
       let generatedOpenocdPath: string | undefined;
       config = await createDefaultConfiguration(project, buildConfig.name, undefined, domain);
       [, , compatibleRunners, defaultDebugRunner, generatedOpenocdPath, currentArtifacts] = await getDebugManagerLaunchConfiguration(project, buildConfig, domain);
-      currentOpenocdInfoText = buildOpenocdInfoText(project, generatedOpenocdPath);
+      currentOpenocdInfoText = buildOpenocdInfoText(project, buildConfig, domain, generatedOpenocdPath);
 
       // Program/GDB defaults come from the cppdbg template for every backend —
       // they are backend-independent artifact paths.
@@ -1169,7 +1189,7 @@ export class DebugManagerPanel {
       const gdbPort = runnerName === 'qemu'
         ? defaultPortForRunner(runnerName, project, buildConfig, domain)
         : (backend === 'cppdbg' ? state.gdbPort : getDefaultGdbPort(runnerName));
-      const { runnerLabel, runnerValue, runnerPath, runnerDefaultInfo, runnerDefaultPathInfo } = await getRunnerWebviewState(project, runnerName);
+      const { runnerLabel, runnerValue, runnerPath, runnerInfo } = await getRunnerWebviewState(project, runnerName);
 
       let device = '';
       let deviceSource = '';
@@ -1201,8 +1221,7 @@ export class DebugManagerPanel {
         runnerValue: `${runnerValue}`,
         runnerPath: `${runnerPath}`,
         runnerArgs: '',
-        runnerDefaultInfo: `${runnerDefaultInfo}`,
-        runnerDefaultPathInfo: `${runnerDefaultPathInfo}`,
+        ...runnerInfoFields(runnerInfo),
         device: `${device}`,
         deviceInterface: 'swd',
         defaultGdbPort: defaultPortForRunner(runnerName, project, buildConfig, domain),
