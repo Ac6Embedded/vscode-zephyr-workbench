@@ -11,6 +11,7 @@ import { checkPyOCDTarget, classifyShell, concatCommands, dryRunInstallPyOCDPack
 import { describePyOCDDownloadRetry, describePyOCDInstallFailure } from './pyocdTargetSetup';
 import { ZephyrApplication } from "../../models/ZephyrApplication";
 import { prependRustBinPath } from '../../models/ToolchainInstallations';
+import { prependToPath } from '../env/pathEnvUtils';
 import { findBoardByHierarchicalIdentifier, getSupportedBoards } from '../zephyr/boardDiscovery';
 import { findArmGnuToolchainInstallation, getWestWorkspace, deleteFolder, fileExists, tryGetZephyrSdkInstallation } from '../utils';
 import { resolveGlobalSdkForZephyr } from '../zephyr/globalSdkService';
@@ -790,19 +791,21 @@ ${debugServerCommand}
 
 /**
  * What the west wrapper exports: the Zephyr build system, the toolchain and
- * the build configuration's variables, and PYTHON_VENV_PATH the way a Zephyr
- * terminal and the west debug server set it, so the environment script
- * activates the venv the application uses.
+ * the build configuration's variables, the folders the runner's tools need on
+ * the PATH, and PYTHON_VENV_PATH the way a Zephyr terminal and the west debug
+ * server set it, so the environment script activates the venv the application
+ * uses.
  */
-export function getWestWrapperEnv(project: ZephyrApplication, buildConfig: ZephyrBuildConfig): Record<string, unknown> {
+export function getWestWrapperEnv(project: ZephyrApplication, buildConfig: ZephyrBuildConfig, runnerName?: string): Record<string, unknown> {
   const westWorkspace = getWestWorkspace(project.westWorkspaceRootPath);
-  const envVars: Record<string, unknown> = {
+  const runner = runnerName ? getRunner(runnerName) : undefined;
+  const envVars: Record<string, unknown> = prependToPath({
     ...prependRustBinPath({
       ...westWorkspace.buildEnv,
       ...project.getToolchainEnv(),
     }, project.selectedRustToolchainInstallation?.binPath),
     ...buildConfig.envVars,
-  };
+  }, runner?.getPathFolders() ?? []);
   const venvPath = getDebugSessionVenvPath(project);
   if (venvPath) {
     envVars.PYTHON_VENV_PATH = venvPath;
@@ -816,8 +819,11 @@ export function getWestWrapperPath(project: ZephyrApplication, buildConfig: Zeph
   return fileName === 'west' ? undefined : path.join(buildConfig.getInternalDebugDir(project), fileName);
 }
 
-/** Write the west wrapper of a build configuration, and return its path. Throws when the environment script is not set. */
-export function createWestWrapper(project: ZephyrApplication, buildConfigName?: string): string | undefined {
+/**
+ * Write the west wrapper of a build configuration, for a debug session with
+ * `runnerName`, and return its path. Throws when the environment script is not set.
+ */
+export function createWestWrapper(project: ZephyrApplication, buildConfigName?: string, runnerName?: string): string | undefined {
   const buildConfig = buildConfigName ? project.getBuildConfiguration(buildConfigName) : undefined;
   if (!buildConfig) {
     return undefined;
@@ -848,7 +854,7 @@ export function createWestWrapper(project: ZephyrApplication, buildConfigName?: 
     }
   }
 
-  const wrapper = buildWestWrapperScript(shell, envScript, getWestWrapperEnv(project, buildConfig));
+  const wrapper = buildWestWrapperScript(shell, envScript, getWestWrapperEnv(project, buildConfig, runnerName));
   if (!wrapper) {
     return undefined;
   }

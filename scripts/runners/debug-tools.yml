@@ -248,6 +248,46 @@ debug_tools:
     darwin:
       - "/Applications/SEGGER/JLink*"
       - "/Applications/JLink*"
+- tool: stm32cubeprogrammer
+  name: STM32CubeProgrammer
+  version: 2.17.0 
+  version-command:
+    windows: STM32_Programmer_CLI.exe --version
+    linux: STM32_Programmer_CLI --version
+    darwin: STM32_Programmer_CLI --version
+  version-regex: '/STM32CubeProgrammer version: ([\d.]+)/'
+  website: https://www.st.com/en/development-tools/stm32cubeprog.html
+  vendor: ST
+  type: flasher
+  group: STM32
+  root: false
+# Auto-detect common installation paths, use wildcards as needed:
+# "*" → multiple characters (e.g., any version number)
+# "?" → exactly one character
+# STM32CubeCLT has its own STM32CubeProgrammer: list it for every location of
+# the stm32cubeclt tool below, after the standalone ones. Its folder is matched
+# by "*" on Linux and macOS, where env.py's glob is case-sensitive: ST's Linux
+# installer writes `stm32cubeclt_<version>`.
+  auto-detect:
+    windows:
+      - "C:/Program Files/STMicroelectronics/STM32Cube/STM32CubeProgrammer/bin"
+      - "C:/Program Files (x86)/STMicroelectronics/STM32Cube/STM32CubeProgrammer/bin"
+      - "C:/ST/STM32CubeCLT_*/STM32CubeProgrammer/bin"
+      - "${HOME}/st/STM32CubeCLT_*/STM32CubeProgrammer/bin"
+      - "${USERPROFILE}/st/STM32CubeCLT_*/STM32CubeProgrammer/bin"
+    linux:
+      - "/usr/local/STMicroelectronics/STM32Cube/STM32CubeProgrammer/bin"
+      - "/opt/STMicroelectronics/STM32Cube/STM32CubeProgrammer/bin"
+      - "/usr/bin/STM32_Programmer_CLI"
+      - "/usr/local/bin/STM32_Programmer_CLI"
+      - "${HOME}/STMicroelectronics/STM32Cube/STM32CubeProgrammer/bin"
+      - "/opt/st/*/STM32CubeProgrammer/bin"
+      - "${HOME}/st/*/STM32CubeProgrammer/bin"
+    darwin:
+      - "/Applications/STMicroelectronics/STM32CubeProgrammer/STM32CubeProgrammer.app/Contents/MacOS/bin"
+      - "/Applications/STM32CubeProgrammer/STM32CubeProgrammer.app/Contents/MacOS/bin"
+      - "/opt/ST/*/STM32CubeProgrammer/bin"
+      - "${HOME}/st/*/STM32CubeProgrammer/bin"
 - tool: stm32cubeclt
   name: STM32CubeCLT
   version: 1.21.0
@@ -274,62 +314,6 @@ debug_tools:
     darwin:
       - "/opt/ST/STM32CubeCLT_*"
       - "${HOME}/st/STM32CubeCLT_*"
-  # Put the ST-LINK GDB Server and STM32CubeProgrammer of every STM32CubeCLT
-  # found above on the PATH: west finds them there (on Linux and Windows), or
-  # only in /opt/st and C:/ST. Keep one pair per explicit-detect location.
-  # This tool stays before stm32cubeprogrammer: env.yml keeps the manifest
-  # order, so the PATH gives west the STM32CubeProgrammer of STM32CubeCLT, the
-  # one ST ships with its ST-LINK GDB Server, before a standalone one.
-  # The package folder is matched by `*`, not by its name: env.py's glob is
-  # case-sensitive on Linux, where the installer writes `stm32cubeclt_<version>`.
-  auto-detect:
-    windows:
-      - "C:/ST/*/STLink-gdb-server/bin"
-      - "C:/ST/*/STM32CubeProgrammer/bin"
-      - "${HOME}/st/*/STLink-gdb-server/bin"
-      - "${HOME}/st/*/STM32CubeProgrammer/bin"
-      - "${USERPROFILE}/st/*/STLink-gdb-server/bin"
-      - "${USERPROFILE}/st/*/STM32CubeProgrammer/bin"
-    linux:
-      - "/opt/st/*/STLink-gdb-server/bin"
-      - "/opt/st/*/STM32CubeProgrammer/bin"
-      - "${HOME}/st/*/STLink-gdb-server/bin"
-      - "${HOME}/st/*/STM32CubeProgrammer/bin"
-    darwin:
-      - "/opt/ST/*/STLink-gdb-server/bin"
-      - "/opt/ST/*/STM32CubeProgrammer/bin"
-      - "${HOME}/st/*/STLink-gdb-server/bin"
-      - "${HOME}/st/*/STM32CubeProgrammer/bin"
-- tool: stm32cubeprogrammer
-  name: STM32CubeProgrammer
-  version: 2.17.0 
-  version-command:
-    windows: STM32_Programmer_CLI.exe --version
-    linux: STM32_Programmer_CLI --version
-    darwin: STM32_Programmer_CLI --version
-  version-regex: '/STM32CubeProgrammer version: ([\d.]+)/'
-  website: https://www.st.com/en/development-tools/stm32cubeprog.html
-  vendor: ST
-  type: flasher
-  group: STM32
-  root: false
-# Auto-detect common installation paths, use wildcards as needed:
-# "*" → multiple characters (e.g., any version number)
-# "?" → exactly one character
-  auto-detect:
-    windows:
-      - "C:/Program Files/STMicroelectronics/STM32Cube/STM32CubeProgrammer/bin"
-      - "C:/Program Files (x86)/STMicroelectronics/STM32Cube/STM32CubeProgrammer/bin"
-      - "C:/ST/STM32CubeCLT_*/STM32CubeProgrammer/bin"
-    linux:
-      - "/usr/local/STMicroelectronics/STM32Cube/STM32CubeProgrammer/bin"
-      - "/opt/STMicroelectronics/STM32Cube/STM32CubeProgrammer/bin"
-      - "/usr/bin/STM32_Programmer_CLI"
-      - "/usr/local/bin/STM32_Programmer_CLI"
-      - "${HOME}/STMicroelectronics/STM32Cube/STM32CubeProgrammer/bin"
-    darwin:
-      - "/Applications/STMicroelectronics/STM32CubeProgrammer/STM32CubeProgrammer.app/Contents/MacOS/bin"
-      - "/Applications/STM32CubeProgrammer/STM32CubeProgrammer.app/Contents/MacOS/bin"
 - tool: linkserver
   name: NXP LinkServer for Microcontrollers
   version: 24.9.75

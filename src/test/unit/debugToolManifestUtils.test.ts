@@ -88,42 +88,31 @@ describe('debugToolManifestUtils', () => {
     assert.equal(getConfiguredDebugToolPath(undefined, 'jlink'), undefined);
   });
 
-  // west finds the ST-LINK GDB Server and STM32CubeProgrammer on the PATH, or
-  // only in /opt/st or C:/ST (Ac6Embedded/vscode-zephyr-workbench#269), and
-  // env.py puts the `auto-detect` folders of the manifest on the PATH.
-  describe('STM32CubeCLT on the PATH', () => {
-    const cubeClt = SHIPPED.debug_tools!.find(tool => tool.tool === 'stm32cubeclt')!;
-    const detect = cubeClt['explicit-detect'] as Record<string, string[]>;
-    const autoDetect = cubeClt['auto-detect'] as Record<string, string[]>;
+  // env.py puts the `auto-detect` folders on the PATH, where `west flash` looks
+  // for STM32CubeProgrammer (Ac6Embedded/vscode-zephyr-workbench#269).
+  describe('STM32CubeProgrammer of STM32CubeCLT', () => {
+    const patterns = (tool: string, list: 'auto-detect' | 'explicit-detect') =>
+      SHIPPED.debug_tools!.find(entry => entry.tool === tool)![list] as Record<string, string[]>;
+    const programmer = patterns('stm32cubeprogrammer', 'auto-detect');
+    const isOfCubeClt = (pattern: string) => /\/(\*|STM32CubeCLT_\*)\/STM32CubeProgrammer\/bin$/.test(pattern);
 
-    it('covers every folder where the Debug Tools panel finds STM32CubeCLT', () => {
-      for (const platform of ['windows', 'linux', 'darwin']) {
-        const expected = detect[platform].flatMap(pattern => {
-          const parent = path.posix.dirname(pattern);
-          return [`${parent}/*/STLink-gdb-server/bin`, `${parent}/*/STM32CubeProgrammer/bin`];
-        });
-        assert.deepEqual(autoDetect[platform], expected, platform);
+    it('is listed for every folder where the Debug Tools panel finds STM32CubeCLT, after the standalone ones', () => {
+      for (const [platform, folders] of Object.entries(patterns('stm32cubeclt', 'explicit-detect'))) {
+        const listed = programmer[platform].filter(isOfCubeClt);
+        assert.deepEqual(listed.map(pattern => pattern.split('/').slice(0, -3).join('/')), folders.map(pattern => path.posix.dirname(pattern)), platform);
+        assert.deepEqual(programmer[platform].slice(-listed.length), listed, platform);
       }
     });
 
-    it('comes before a standalone STM32CubeProgrammer, so west runs the pair of STM32CubeCLT', () => {
-      const ids = SHIPPED.debug_tools!.map(tool => tool.tool);
-      assert.ok(ids.indexOf('stm32cubeclt') < ids.indexOf('stm32cubeprogrammer'), ids.join(', '));
-    });
-
-    it('matches the folder the Linux installer writes, as case-sensitive as env.py', () => {
-      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'zw-cubeclt-'));
-      for (const tool of ['STLink-gdb-server', 'STM32CubeProgrammer']) {
-        fs.mkdirSync(path.join(home, 'st', 'stm32cubeclt_1.23.0', tool, 'bin'), { recursive: true });
-      }
+    it('is found in the folder the Linux installer writes, as case-sensitive as env.py', () => {
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'zw-cubeclt-')).split(path.sep).join('/');
+      const bin = `${home}/st/stm32cubeclt_1.23.0/STM32CubeProgrammer/bin`;
+      fs.mkdirSync(bin, { recursive: true });
       const { sync: globSync } = require('glob');
-      const found = autoDetect.linux
-        .filter(pattern => pattern.startsWith('${HOME}/'))
-        .flatMap(pattern => globSync(pattern.replace('${HOME}', home.split(path.sep).join('/')), { nocase: false }) as string[]);
-      assert.deepEqual(found.map(match => path.relative(home, match).split(path.sep).join('/')).sort(), [
-        'st/stm32cubeclt_1.23.0/STLink-gdb-server/bin',
-        'st/stm32cubeclt_1.23.0/STM32CubeProgrammer/bin',
-      ]);
+      const found = programmer.linux
+        .filter(pattern => isOfCubeClt(pattern) && pattern.startsWith('${HOME}/'))
+        .flatMap(pattern => globSync(pattern.replace('${HOME}', home), { nocase: false }) as string[]);
+      assert.deepEqual(found.map(match => match.split(path.sep).join('/')), [bin]);
     });
   });
 });

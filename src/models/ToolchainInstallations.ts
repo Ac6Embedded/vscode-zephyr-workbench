@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import fs from "fs";
 import path from "path";
+import { prependToPath } from '../utils/env/pathEnvUtils';
 import { fileExists } from '../utils/utils';
 
 // The stored toolchain variant always describes the C toolchain; Rust is an
@@ -42,9 +43,7 @@ export function findLibclangDir(llvmRoot: string): string | undefined {
 }
 
 // Make the selected Rust toolchain's cargo resolvable: zephyr-lang-rust
-// invokes plain `cargo`, so PATH is the only discovery mechanism. Always
-// compose with a full fallback because a PATH key in a merged env map
-// replaces the inherited PATH wholesale.
+// invokes plain `cargo`, so PATH is the only discovery mechanism.
 export function prependRustBinPath(
   env: Record<string, string>,
   rustBinPath: string | undefined,
@@ -62,10 +61,7 @@ export function prependRustBinPath(
     prefixes.push(mingwBinPath);
   }
 
-  return {
-    ...env,
-    PATH: [...prefixes, env.PATH ?? process.env.PATH ?? ''].join(path.delimiter),
-  };
+  return prependToPath(env, prefixes);
 }
 export type ZephyrSdkVariantId = Extract<ToolchainVariantId, 'zephyr' | 'zephyr/llvm'>;
 export type ArmGnuBareMetalTargetTriple = 'arm-none-eabi' | 'aarch64-none-elf';

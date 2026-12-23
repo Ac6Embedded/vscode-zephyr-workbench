@@ -31,7 +31,7 @@ export class ZephyrDebugConfigurationProvider implements vscode.DebugConfigurati
         }
         
         // Create required files for debug
-        createWestWrapper(appProject, buildConfigName);
+        createWestWrapper(appProject, buildConfigName, runnerName);
         switch(runnerName) {
           case 'openocd': 
             createOpenocdCfg(appProject, buildConfigName);

@@ -160,6 +160,18 @@ export class StlinkGdbserver extends WestRunner {
     return this.getCubeCltDirectories()[0];
   }
 
+  /**
+   * The ST-LINK GDB Server and the STM32CubeProgrammer it runs with, both from
+   * the newest STM32CubeCLT. West takes them from the PATH when both are there,
+   * else from its default folder only (`/opt/st`, `C:\ST`).
+   */
+  override getPathFolders(): string[] {
+    const directory = this.getLatestCubeCLTDirectory();
+    return directory
+      ? [path.join(directory, 'STLink-gdb-server', 'bin'), path.join(directory, 'STM32CubeProgrammer', 'bin')]
+      : [];
+  }
+
   private getLatestCubeCltInstall(): CubeCltInstall | undefined {
     const directory = this.getLatestCubeCLTDirectory();
     if (!directory) {
