@@ -12,6 +12,7 @@ import {
 } from '../utils/debugTools/debugUtils';
 import { runWestBuildPreLaunch } from '../utils/debugTools/debugPreLaunch';
 import { hasRunningSessionOfEntry } from '../debug/sessionTracker';
+import { confirmOpenocdComPort } from '../utils/debugTools/openocdComPort';
 import { WestRunner } from '../debug/runners/WestRunner';
 import { ZephyrApplication } from '../models/ZephyrApplication';
 import { activateCortexDebug, ensureCortexDebugAvailable } from '../debug/backends/cortexDebugExtension';
@@ -95,6 +96,9 @@ export class ZephyrWestServerDebugConfigurationProvider implements vscode.DebugC
 
     const buildConfigName = extractDebugBuildConfigName(config.name);
     syncLaunchConfigurationProjectPaths(config, project, buildConfigName);
+    if (!(await confirmOpenocdComPort(config))) {
+      return undefined;
+    }
 
     if (buildConfigName) {
       await runWestBuildPreLaunch(project, buildConfigName);
