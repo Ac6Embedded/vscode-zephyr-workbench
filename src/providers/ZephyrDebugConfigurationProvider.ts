@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import path from 'path';
 import { findConfigTask, getZephyrApplication } from '../utils/utils';
+import { confirmOpenocdComPort } from '../utils/debugTools/openocdComPort';
 import { WestRunner } from '../debug/runners/WestRunner';
 import { createOpenocdCfg, createWestWrapper, extractDebugBuildConfigName, extractWorkspaceApplicationPathFromDebugConfigName, syncLaunchConfigurationProjectPaths } from '../utils/debugTools/debugUtils';
 import { ZephyrApplication } from '../models/ZephyrApplication';
@@ -8,7 +9,7 @@ import { getTerminalDefaultProfile } from '../utils/execUtils';
 
 export class ZephyrDebugConfigurationProvider implements vscode.DebugConfigurationProvider {
   
-  async resolveDebugConfiguration(folder: vscode.WorkspaceFolder | undefined, config: vscode.DebugConfiguration): Promise<vscode.DebugConfiguration | null> {
+  async resolveDebugConfiguration(folder: vscode.WorkspaceFolder | undefined, config: vscode.DebugConfiguration): Promise<vscode.DebugConfiguration | undefined | null> {
     // Regenerate files to adapt in case west workspace or application
     // settings were changed.
     if (config.name.startsWith('Zephyr Workbench Debug')) {
@@ -24,6 +25,9 @@ export class ZephyrDebugConfigurationProvider implements vscode.DebugConfigurati
         const buildConfigName = extractDebugBuildConfigName(config.name);
         const runnerName = WestRunner.extractRunner(config.debugServerArgs);
         syncLaunchConfigurationProjectPaths(config, appProject, buildConfigName);
+        if (!(await confirmOpenocdComPort(config))) {
+          return undefined;
+        }
 
         // Run tasks required before debug
         if(buildConfigName) {
